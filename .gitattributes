@@ -1,0 +1,11 @@
+# Linux-targeted project: everything text uses LF, always.
+# CRLF in .sh / Dockerfile / yaml breaks bash and containers.
+* text=auto eol=lf
+
+# windows-only artifacts may stay native if ever added
+*.ps1 text=auto eol=crlf
+
+# binary explicitness
+*.png binary
+*.gif binary
+*.jpg binary

@@ -1,0 +1,50 @@
+# gitleaks config — Proxea
+# Uso: gitleaks dir --config .gitleaks.toml .   (working tree)
+#      gitleaks git --config .gitleaks.toml .   (incluye historial)
+# Reglas custom para los formatos de token del producto; el resto viene
+# del default de gitleaks (extend no es necesario en v8: sin config
+# externa, las reglas default se cargan igualmente si no defines
+# [rules] en tabla — con config custom conviene ser explícito).
+
+title = "proxea"
+
+# sin esto, una config custom REEMPLAZA las reglas default de gitleaks
+# (AWS, claves privadas, tokens genéricos) — queremos sumar, no perder.
+[extend]
+useDefault = true
+
+# formatos de token del producto (S7/S8):
+#   pxv_ = verify_token de dominio     (pxv_ + token_urlsafe(20) ≈ 27+ chars)
+#   pxc_ = credential canary marker    (pxc_ + token_urlsafe(24) ≈ 32+ chars)
+#   px_  = origin_secret               (px_ + token_urlsafe(24) ≈ 32+ chars)
+# el umbral {20,} evita fixtures de test tipo pxc_deadbeef1234 (12 chars)
+
+[[rules]]
+id = "proxea-origin-secret"
+description = "origin_secret de vhost (X-Proxea-Origin-Auth)"
+regex = '''px_[A-Za-z0-9_\-]{24,}'''
+
+[[rules]]
+id = "proxea-verify-token"
+description = "verify_token de dominio"
+regex = '''pxv_[A-Za-z0-9_\-]{20,}'''
+
+[[rules]]
+id = "proxea-cred-canary"
+description = "credential canary marker"
+regex = '''pxc_[A-Za-z0-9_\-]{20,}'''
+
+[[rules]]
+id = "proxea-wireguard-key"
+description = "llave privada WireGuard"
+regex = '''(?i)privatekey\s*=\s*[A-Za-z0-9+/]{42,44}'''
+
+[allowlist]
+description = "fixtures y ejemplos documentados"
+paths = [
+  '''(?i)docs/''',        # docs internos jamás se publican; el repo público los excluye
+  '''(?i)work/''',        # scratch operativo (gitignored)
+]
+regexes = [
+  '''pxc_deadbeef1234''', # fixture de tests del edge
+]

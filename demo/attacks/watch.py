@@ -1,0 +1,60 @@
+"""Live tail of the defense events feed — the other side of the wall.
+
+Run this in a second terminal while attacks execute. Every probe you
+fired shows up here: what the edge saw, how it scored you, when it
+decided you were done.
+"""
+import json
+import os
+import time
+import urllib.request
+
+CONTROL = os.environ.get("CONTROL", "http://control:8090")
+TOKEN = os.environ.get("ADMIN_TOKEN", "demo-admin-token-change-me")
+
+COLORS = {
+    "ban": "\033[91m", "tarpit": "\033[93m", "enum404": "\033[96m",
+    "credstuff": "\033[95m", "waf": "\033[94m", "honeypot": "\033[92m",
+}
+RESET = "\033[0m"
+
+
+def fetch_events(limit: int = 50):
+    req = urllib.request.Request(
+        f"{CONTROL}/v1/events?tenant=demo&limit={limit}",
+        headers={"Authorization": f"Bearer {TOKEN}"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        data = json.loads(r.read())
+    return data.get("events", data if isinstance(data, list) else [])
+
+
+def fmt(ev: dict) -> str:
+    kind = str(ev.get("reason") or "event")
+    color = next((c for k, c in COLORS.items() if k in kind.lower()), "\033[0m")
+    ts = time.strftime("%H:%M:%S", time.localtime(ev.get("created_at", time.time())))
+    ip = ev.get("ip") or "?"
+    decision = ev.get("decision") or ""
+    path = ev.get("path") or ""
+    score = ev.get("score")
+    score_s = f" score={score:.0f}" if isinstance(score, (int, float)) else ""
+    return f"{color}[{ts}] {kind:14} {ip:16} {decision:8}{score_s} {path}{RESET}"
+
+
+def main() -> None:
+    print("\033[1m[*] live events feed — ctrl-c to stop\033[0m")
+    print("[*] this is what the control plane sees while you attack\n")
+    seen = set()
+    while True:
+        try:
+            for ev in fetch_events():
+                key = json.dumps(ev, sort_keys=True)
+                if key not in seen:
+                    seen.add(key)
+                    print(fmt(ev))
+        except Exception as e:
+            print(f"  (feed error: {e})")
+        time.sleep(2)
+
+
+if __name__ == "__main__":
+    main()

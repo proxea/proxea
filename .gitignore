@@ -1,0 +1,27 @@
+# binaries / build
+proxea-edge
+proxea-cli
+*.exe
+dist/
+
+# runtime state
+*.db
+*.sqlite
+*.jsonl
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# local config ? never commit real secrets
+edge.yaml
+control.env
+*.local.yaml
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

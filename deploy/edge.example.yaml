@@ -1,0 +1,195 @@
+# proxea-edge — configuración ejemplo
+# Copiar a /etc/proxea/edge.yaml en el VPS.
+
+mode: edge            # edge | agent
+listen: 127.0.0.1:8091
+admin_listen: 127.0.0.1:8092
+backend: http://127.0.0.1:8080
+
+# rutas prefix→backend (longest-prefix gana; backend de arriba es fallback)
+# routes:
+#   - prefix: /app/
+#     backend: http://127.0.0.1:8091
+#   - prefix: /
+#     backend: http://127.0.0.1:18764
+
+# vhosts (dominio → origin remoto) los empuja el control en el pull
+# (/v1/edges/{t}/config → "vhosts"). Resolución: rutas prefix primero,
+# luego Host del request (apex↔www equivalentes), luego backend default.
+# Al origin van X-Proxea-Origin-Auth: <origin_secret> (el cliente jamás
+# lo inyecta: se borra a la entrada) y X-Forwarded-Host con el host real.
+
+# origins https con cert self-signed (SOLO labs): true relaja verify
+# de TLS hacia origins de vhosts. Default false = verificación normal;
+# un origin con cert malo queda down/fail visible, nunca silencioso.
+# origin_insecure: false
+
+# TLS on-demand (Let's Encrypt, autocert) para los dominios de los
+# vhosts vigentes. :443 sirve el MISMO edge; :80 resuelve el challenge
+# http-01 y redirige a https. HostPolicy = solo dominios provisionados.
+# acme:
+#   enabled: false
+#   email: admin@tudominio.com
+#   cache_dir: /var/cache/proxea/acme
+#   listen_tls: ":443"
+#   listen_http: ":80"
+
+# paths trampa: deny directo + score (tráfico legítimo jamás los toca)
+honeypot_paths: ["/wp-admin", "/.env", "/phpmyadmin", "/wp-login.php", "/.git"]
+
+# private surface (v1.8): rutas admin/panel SOLO desde private_cidrs
+# (WireGuard/loopback). Público → deny uniforme (404 ghost) — el panel
+# "no existe" en internet. Frontera de segmento ("/admin" no pisa
+# "/administrator"). private_cidrs vacío + paths definidos = nadie pasa.
+# private_paths: ["/admin", "/manage", "/internal", "/health", "/<prefijo-panel>"]
+# private_cidrs: ["172.31.0.0/16", "127.0.0.0/8"]   # ejemplo: tu red WireGuard/VPN real aquí
+
+# auth edge (requests internos firmados). Obligatorio — fail-closed.
+edge_secret: CAMBIAR_HMAC_EDGE
+admin_token: CAMBIAR_HMAC_ADMIN
+
+# JS challenge anti-bot (PoW sha256) cuando sentinel da tarpit por score
+# js_challenge: true
+# challenge_secret: CAMBIAR_SECRETO_CHALLENGE   # vacío → usa edge_secret
+# challenge_difficulty: 4                        # ceros hex sha256
+
+# WAF Coraza + OWASP CRS (coreruleset v4 embebido en el binario).
+# OFF por defecto → solo las firmas rápidas. Con waf_crs: true se cargan
+# el upstream @coraza.conf-recommended completo (body access, límites
+# JSON/multipart/argumentos) + @crs-setup.conf.example + @owasp_crs/*.conf
+# (~600 reglas). waf_directives es el override seclang COMPLETO (gana
+# sobre el default; los Includes @… resuelven del FS embebido — rutas
+# del OS no). Requiere coraza v3.8+ — el binario actual ya la trae.
+# waf_crs: true
+# waf_directives: |
+#   SecRequestBodyAccess On
+#   Include @crs-setup.conf.example
+#   Include @owasp_crs/*.conf
+#   SecRuleEngine DetectionOnly
+#
+# Modo: blocking SOLO con flag explícita — waf_blocking: true, o
+# thresholds.detection_only: false. Default = solo detectar/loggear:
+# el edge sirve tráfico real y un false positive en blocking tira la
+# license API. Medir primero en detection, endurecer después.
+# waf_blocking: false
+
+# Response header scrubbing (siempre activo, sin flag): las respuestas
+# proxeadas pierden Server, X-Powered-By, Via, X-Runtime, X-Generator,
+# X-Drupal-*, X-AspNet*, X-Served-By, X-Backend-*, X-Pingback, X-Version
+# y cualquier X-Proxea-* que el origin rebote. Sin header propio del edge.
+
+# ASN/geo sin MaxMind (TSV iptoasn.com, refresco 24h, cache en disco)
+# asn_feed_url: https://iptoasn.com/data/ip2asn-combined.tsv.gz
+# asn_cache: /etc/proxea/ip2asn.tsv.gz
+
+allowed_methods: [GET, POST, HEAD]
+# allow_cidrs:        # si se define, SOLO estas redes pasan
+#   - 10.0.0.0/8
+
+thresholds:
+  tarpit_score: 65
+  ban_score: 85
+  ban_seconds: 3600
+  global_rps: 400
+  score_decay: 0.92
+  detection_only: true   # Coraza detecta sin bloquear. Para blocking: false aquí o waf_blocking: true
+
+rate:
+  per_min: 120
+  burst: 30
+  max_body: 65536
+
+tarpit:
+  seconds: 8
+
+# geo_db: /etc/proxea/GeoLite2-City.mmdb   # opcional; sin DB opera abierto
+nft_set: proxea_ban
+nft_dry_run: true       # false en el VPS con nftables
+
+# ── v1.4 detección de patrones ──────────────────────────────────────
+# enum404: upstream 404s por IP en ventana → evento "enum404" (+40 score).
+# Caza dirb/gobuster LENTO que el score genérico tolera. 0 = off.
+# enum_404_burst: 20
+# enum_404_window_s: 60
+# credstuff: POSTs por IP a auth_paths en ventana → "credstuff" (+40).
+# Un upstream 2xx/3xx resetea el contador (login OK no castiga).
+# auth_post_burst: 15
+# auth_post_window_s: 60
+# auth_paths: ["/auth", "/login", "/signin", "/api/auth"]
+# botshape: UA browser (Mozilla/Chrome/...) sin Accept-Language +
+#   Accept-Encoding + sec-fetch-* → "botshape" (+20, dedup 300s).
+# botshape: true
+# canary_paths: los empuja el control en el pull ("canary_paths").
+#   Tocar uno → deny + score 100 + nft ban. 100% señal, 0 falsos positivos.
+# waf_directives del pull ("waf_directives"): SecLang extra que el
+#   control empuja por tenant — virtual patching sin redeploy. Las del
+#   yaml van primero; las del control se añaden después y se aplican
+#   con swap atómico del engine (fallo → sigue el anterior).
+
+# bans L4 reales en nftables (opt-in). Distinto del stub nft_set/nft_dry_run
+# legacy: esto escribe elementos con timeout en el set banned4 del firewall
+# (crear: nft add set inet proxea-fw banned4 '{ type ipv4_addr; flags timeout; }'
+#  + regla `ip saddr @banned4 drop` temprana en chain input).
+# FAILSAFE DURO: jamás banea IPs de la allowlist dinámica, allow_cidrs,
+# loopback ni la propia IP del edge. Errores nft → solo log, nunca
+# rompe el request path (async, timeout 2s). Solo IPv4.
+# nft_bans: false
+# nft_ban_table: inet proxea-fw
+# nft_ban_set: banned4
+
+# ── v1.6: cache de estáticos + brotli + credential canary + metering ──
+# Edge cache: GET a extensiones estáticas (.css/.js/.png/…), sin
+# Authorization/Cookie ni no-cache propio → LRU en RAM acotado por
+# bytes. TTL = max-age del origin (clamp a cache_max_ttl_s) o
+# cache_default_ttl_s si no declara Cache-Control. Jamás cachea
+# no-store/private/Set-Cookie/errores. Al servir elige variante
+# brotli o identity según el Accept-Encoding del cliente (al origin
+# siempre va identity — el edge comprime). Opt-in.
+# cache_enabled: true
+# cache_max_mb: 64          # tope de RAM del LRU
+# cache_max_item_kb: 2048   # respuestas más grandes no se cachean
+# cache_default_ttl_s: 300  # si el origin no manda Cache-Control
+# cache_max_ttl_s: 86400    # clamp del max-age que mande el origin
+# Purge manual: POST http://127.0.0.1:8092/_proxea/cache (GET = stats)
+#
+# cred_canaries: los empuja el control (POST /v1/cred-canary/generate).
+# Marcadores pxc_<hex> plantados en listas de credenciales filtradas —
+# un POST a auth_paths que los contiene = deny + score 100 + ban.
+#
+# Metering: el edge cuenta requests+bytes por Host/vhost y los empuja
+# como deltas en cada heartbeat (sin flag — va incluido). Control los
+# agrega en GET /v1/metering?tenant=&hours= para cuotas SaaS.
+
+# ── v1.7: ghost mode — "el proxy que no existe" ─────────────────────
+# Toda negación del pipeline devuelve la página 404 bit-exacta de un
+# nginx pelado (mismo status, headers y body para método/WAF/trampas/
+# rate/sentinel) en vez del JSON {"status":"denied"} que delata un
+# producto de seguridad. El investigador no aprende ni que hay un
+# proxy. Retry-After se suprime (delataría el rate-limit sobre un
+# "404"). Errores de upstream → página nginx 502 (igual que un nginx
+# real con backend muerto). Opt-in — off = deny JSON legacy.
+# ghost_mode: true
+# ghost_profile: nginx      # nginx (404, recomendado) | welcome (decoy
+#                           #   200 "Welcome to nginx!" = server sin
+#                           #   configurar) | dark (cierra el socket
+#                           #   sin responder — puerto muerto)
+# ghost_jitter_ms: 0        # latencia variable añadida a denies;
+#                           # 30-80 si el origin es remoto (el timing
+#                           #   deny≈origin ya es igual con origins local)
+# Self-audit: GET http://127.0.0.1:8092/_proxea/fingerprint probea el
+# propio listener (rotando IPs limpias) y lista headers/body que
+# delatan el proxy + uniformidad de denies. Veredicto "invisible"
+# cuando nada distingue el edge de un nginx sin site.
+
+audit_log: /var/log/proxea/audit.jsonl
+config_cache: /etc/proxea/edge.cached.yaml
+
+feed_urls:
+  firehol_level1: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
+  # abuseipdb: <url del feed interno>
+
+# control plane (push config / reportar bans)
+control_url: http://127.0.0.1:8090
+control_token: CAMBIAR_HMAC_CONTROL
+tenant_id: default
+# enroll_token: TOKEN_ENROLL   # si no hay control_token, el edge se autoregistra

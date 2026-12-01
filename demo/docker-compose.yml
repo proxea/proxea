@@ -1,0 +1,97 @@
+# Proxea demo playground — self-contained attack/defense lab.
+#
+#   docker compose up -d --build
+#   docker compose run --rm attacks enumerate
+#   docker compose run --rm attacks credstuff
+#   docker compose run --rm attacks sqli
+#   docker compose run --rm attacks watch
+#
+# The target app is ONLY reachable through the edge — there is no direct
+# port. Everything you throw at it goes through the real pipeline.
+
+name: proxea-demo
+
+services:
+  target:
+    build:
+      context: ./target
+    # deliberately NOT published — the whole point is you can't reach it direct
+    expose:
+      - "8080"
+    networks:
+      - demo
+
+  control:
+    build:
+      context: ..
+      dockerfile: demo/control/Dockerfile
+    environment:
+      PROXEA_ADMIN_TOKEN: ${PROXEA_ADMIN_TOKEN:-demo-admin-token-change-me}
+      PROXEA_DB: /data/proxea.db
+      # demo runs attacks against itself — webhook SSRF guard stays default-off
+    volumes:
+      - control-data:/data
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks:
+      - demo
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  bootstrap:
+    build:
+      context: ..
+      dockerfile: demo/control/Dockerfile
+    depends_on:
+      control:
+        condition: service_healthy
+    environment:
+      PROXEA_DB: /data/proxea.db
+      CONTROL: http://control:8090
+    volumes:
+      - control-data:/data
+      - ./control/seed.py:/seed.py:ro
+    command: ["python", "/seed.py"]
+    networks:
+      - demo
+
+  edge:
+    build:
+      context: ..
+      dockerfile: demo/edge.Dockerfile
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      target:
+        condition: service_started
+    cap_add:
+      - NET_ADMIN      # so nftables L4 bans are real inside the demo netns
+    volumes:
+      - ./config/edge.yaml:/etc/proxea/edge.yaml:ro
+    ports:
+      - "127.0.0.1:8080:8091"   # the ONLY door into the demo
+    networks:
+      - demo
+
+  attacks:
+    build:
+      context: ./attacks
+    profiles: ["attacks"]
+    depends_on:
+      - edge
+    networks:
+      - demo
+    environment:
+      EDGE: http://edge:8091
+      CONTROL: http://control:8090
+      ADMIN_TOKEN: ${PROXEA_ADMIN_TOKEN:-demo-admin-token-change-me}
+
+volumes:
+  control-data:
+
+networks:
+  demo:
+    driver: bridge

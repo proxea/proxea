@@ -1,0 +1,24 @@
+[Unit]
+Description=PROXEA edge (data-plane)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=proxea
+Group=proxea
+# CAP_NET_ADMIN solo si sincroniza nftables (nft_dry_run: false)
+AmbientCapabilities=CAP_NET_ADMIN
+ExecStart=/opt/proxea/bin/proxea-edge -config /etc/proxea/edge.yaml
+Restart=always
+RestartSec=3
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/proxea /etc/proxea/edge.cached.yaml
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
