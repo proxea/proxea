@@ -225,7 +225,7 @@ func (v *Vhosts) UpMap() map[string]bool {
 // si el yaml trae origin_insecure — relaja la verificación TLS del
 // origin para labs self-signed; default verifica. allowPrivate=false
 // rechaza origins que resuelvan a IP no pública (SSRF guard).
-func CompileVhosts(specs []VhostSpec, insecure, allowPrivate, ghost bool) (map[string]*VhostEntry, []string) {
+func CompileVhosts(specs []VhostSpec, insecure, allowPrivate, ghost, rewrite404 bool) (map[string]*VhostEntry, []string) {
 	out := map[string]*VhostEntry{}
 	var warns []string
 	if len(specs) == 0 {
@@ -272,7 +272,7 @@ func CompileVhosts(specs []VhostSpec, insecure, allowPrivate, ghost bool) (map[s
 			Domain: d,
 			Origin: u,
 			Secret: s.OriginSecret,
-			rp:     newVhostProxy(u, s.OriginSecret, tr, upstreamErrWriter(ghost)),
+			rp:     newVhostProxy(u, s.OriginSecret, tr, upstreamErrWriter(ghost), rewrite404),
 		}
 	}
 	return out, warns
@@ -367,7 +367,7 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 
 // newVhostProxy: igual que el de rutas pero con transport propio
 // (origin_insecure) y lockdown de headers edge→origin.
-func newVhostProxy(origin *url.URL, secret string, tr http.RoundTripper, errFn func(http.ResponseWriter)) *httputil.ReverseProxy {
+func newVhostProxy(origin *url.URL, secret string, tr http.RoundTripper, errFn func(http.ResponseWriter), rewrite404 bool) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Transport: tr,
 		Director: func(r *http.Request) {
@@ -391,6 +391,9 @@ func newVhostProxy(origin *url.URL, secret string, tr http.RoundTripper, errFn f
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			scrubHeaders(resp.Header)
+			if rewrite404 && resp.StatusCode == http.StatusNotFound {
+				convergeUpstream404(resp)
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

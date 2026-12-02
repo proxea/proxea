@@ -154,6 +154,11 @@ type Config struct {
 	Ghost         bool   // deny uniforme página nginx (off = JSON legacy)
 	GhostProfile  string // nginx | welcome | dark; default nginx si Ghost
 	GhostJitterMS int    // jitter ms en denies ghost; 0 = sin latencia
+	// true = los 404 del upstream pasan tal cual (APIs con JSON 404 de
+	// contrato). Default false: en perfil nginx se reescriben a la página
+	// nginx — sin ello el body del framework fingerprintea el origin y
+	// distingue "denegado" de "no existe", que es lo que ghost borra.
+	GhostPassUpstream404 bool
 }
 
 func New(cfg Config) (*Edge, error) {
@@ -243,6 +248,8 @@ func New(cfg Config) (*Edge, error) {
 	e.ghost = cfg.Ghost
 	e.ghostProfile = cfg.GhostProfile
 	e.ghostJitter = time.Duration(cfg.GhostJitterMS) * time.Millisecond
+	// convergencia upstream 404: ver Rewrite404Decide.
+	rewrite404 := Rewrite404Decide(cfg.Ghost, cfg.GhostProfile, cfg.GhostPassUpstream404)
 	for _, m := range cfg.AllowedMeth {
 		e.allowed[strings.ToUpper(m)] = true
 	}
@@ -281,7 +288,7 @@ func New(cfg Config) (*Edge, error) {
 			}
 		}
 	}
-	e.rp = newReverseProxy(cfg.Backend, upstreamErrWriter(cfg.Ghost))
+	e.rp = newReverseProxy(cfg.Backend, upstreamErrWriter(cfg.Ghost), rewrite404)
 	// rutas: validar backend y pre-crear su reverse proxy; ordenar por
 	// prefijo más largo (empate: la de host definido gana).
 	e.routes = append([]Route(nil), cfg.Routes...)
@@ -293,7 +300,7 @@ func New(cfg Config) (*Edge, error) {
 		if r.Prefix == "" {
 			r.Prefix = "/"
 		}
-		r.rp = newReverseProxy(r.Backend, upstreamErrWriter(cfg.Ghost))
+		r.rp = newReverseProxy(r.Backend, upstreamErrWriter(cfg.Ghost), rewrite404)
 	}
 	sort.SliceStable(e.routes, func(i, j int) bool {
 		if len(e.routes[i].Prefix) != len(e.routes[j].Prefix) {
@@ -304,7 +311,7 @@ func New(cfg Config) (*Edge, error) {
 	return e, nil
 }
 
-func newReverseProxy(backend *url.URL, errFn func(http.ResponseWriter)) *httputil.ReverseProxy {
+func newReverseProxy(backend *url.URL, errFn func(http.ResponseWriter), rewrite404 bool) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Director: func(r *http.Request) {
 			r.URL.Scheme = backend.Scheme
@@ -313,6 +320,9 @@ func newReverseProxy(backend *url.URL, errFn func(http.ResponseWriter)) *httputi
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			scrubHeaders(resp.Header)
+			if rewrite404 && resp.StatusCode == http.StatusNotFound {
+				convergeUpstream404(resp)
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

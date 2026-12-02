@@ -59,7 +59,7 @@ func reqHost(t *testing.T, e *Edge, target, host string,
 func vhostsCon(t *testing.T, specs ...VhostSpec) *Vhosts {
 	t.Helper()
 	vh := &Vhosts{}
-	m, warns := CompileVhosts(specs, false, true, false) // allowPrivate: origins httptest son loopback
+	m, warns := CompileVhosts(specs, false, true, false, false) // allowPrivate: origins httptest son loopback
 	if len(warns) > 0 {
 		t.Fatalf("compile warns: %v", warns)
 	}
@@ -264,7 +264,7 @@ func TestVhostACMEHostPolicy(t *testing.T) {
 	// tras Set con tabla nueva, un dominio retirado deja de emitir certs
 	m, _ := CompileVhosts([]VhostSpec{
 		{Domain: "nuevo.com", OriginURL: "http://o3.example"},
-	}, false, true, false)
+	}, false, true, false, false)
 	vh.Set(m)
 	if vh.HasExact("cliente.com") || !vh.HasExact("nuevo.com") {
 		t.Fatal("HostPolicy no siguió el swap de la tabla")
@@ -356,7 +356,7 @@ func TestCompileVhostsDescartaRotos(t *testing.T) {
 		{Domain: "dup.com", OriginURL: "http://o.example"},
 		{Domain: "DUP.com:443", OriginURL: "http://o2.example"}, // dup normalizado
 		{Domain: "ok.com", OriginURL: "https://o3.example:8443"},
-	}, false, true, false)
+	}, false, true, false, false)
 	if len(m) != 2 || m["dup.com"] == nil || m["ok.com"] == nil {
 		t.Fatalf("compile mal: %v", m)
 	}
@@ -376,7 +376,7 @@ func TestCompileVhostsSSRFGuard(t *testing.T) {
 		{Domain: "d.com", OriginURL: "http://10.1.2.3"},
 		{Domain: "e.com", OriginURL: "http://192.168.1.1"},
 		{Domain: "f.com", OriginURL: "ftp://ftp.example.com"},
-	}, false, false, false)
+	}, false, false, false, false)
 	if len(m) != 0 {
 		t.Fatalf("SSRF guard dejó pasar: %v", m)
 	}

@@ -9,7 +9,10 @@ backend: http://target:8080
 edge_secret: demo-edge-secret-not-for-production
 admin_token: demo-admin-token-change-me
 
-# the showcase: every denial looks exactly like a stock nginx
+# the showcase: every denial looks exactly like a stock nginx — and so
+# does every upstream 404, so "denied" and "never existed" stay
+# byte-identical even when the app is what answers (default behavior;
+# ghost_pass_upstream_404: true would opt out)
 ghost_mode: true
 ghost_profile: nginx
 

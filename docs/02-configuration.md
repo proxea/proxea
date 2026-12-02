@@ -67,9 +67,10 @@ Score sources: honeypot hits, WAF signatures, behavioral detectors (enum404, cre
 ghost_mode: true
 ghost_profile: nginx   # nginx (404, recommended) | welcome (decoy 200) | dark (close socket)
 ghost_jitter_ms: 0     # add 30-80 for remote origins so deny timing matches origin timing
+ghost_pass_upstream_404: false  # default: rewrite upstream 404s to the nginx page
 ```
 
-Every denial — method, honeypot, WAF, rate, sentinel — returns the byte-identical page of a stock nginx: same status, headers and body. `Retry-After` is suppressed because it would reveal a rate limiter behind a "404". Upstream errors render as a stock nginx 502. Off = legacy JSON `{"status":"denied"}`.
+Every denial — method, honeypot, WAF, rate, sentinel — returns the byte-identical page of a stock nginx: same status, headers and body. `Retry-After` is suppressed because it would reveal a rate limiter behind a "404". Upstream errors render as a stock nginx 502. Upstream 404s — the backend answering "the app does not have this path" — are rewritten to the same nginx 404 page as any denial, in the nginx profile: without that, the framework body (FastAPI JSON, Rails HTML) fingerprints the origin and, worse, distinguishes *denied* from *does not exist* — the exact oracle ghost mode exists to erase. Set `ghost_pass_upstream_404: true` to opt out if your API contract relies on JSON 404 bodies. Off = legacy JSON `{"status":"denied"}`.
 
 Verify with the self-audit:
 

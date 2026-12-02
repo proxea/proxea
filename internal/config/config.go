@@ -145,6 +145,13 @@ type Config struct {
 	GhostMode     bool   `yaml:"ghost_mode"`      // default false
 	GhostProfile  string `yaml:"ghost_profile"`   // nginx|welcome|dark; default nginx
 	GhostJitterMS int    `yaml:"ghost_jitter_ms"` // latencia extra 0..N en denies; default 0
+	// Convergencia upstream 404: en ghost+nginx los 404 DEL BACKEND se
+	// reescriben a la página nginx — si no, el body del framework
+	// (FastAPI JSON, etc.) fingerprintea el origin y distingue deny de
+	// no-existe, que es exactamente lo que ghost existe para borrar.
+	// Default false = reescribir (estricto). true = pasar los 404 del
+	// upstream tal cual — para apps cuya API usa JSON 404 como contrato.
+	GhostPassUpstream404 bool `yaml:"ghost_pass_upstream_404"`
 
 	// ACME: TLS on-demand para los dominios de los vhosts vigentes.
 	ACME ACMEConf `yaml:"acme"`

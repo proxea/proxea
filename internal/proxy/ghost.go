@@ -27,8 +27,11 @@
 package proxy
 
 import (
+	"bytes"
+	"io"
 	"math/rand"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/proxea/proxea/internal/tarpit"
@@ -102,6 +105,37 @@ func writeGhostBody(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Server", "nginx")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
+}
+
+// Rewrite404Decide: la condición de convergencia upstream-404 en una
+// sola fuente — la usa el edge para sus reverse proxies y main para
+// compilar vhosts (estáticos, del pull y del cache). Solo el perfil
+// nginx miente así sobre el backend: welcome/dark tienen otra historia
+// y reescribirles los 404 rompería apps sin ganar nada.
+func Rewrite404Decide(ghost bool, profile string, passUpstream404 bool) bool {
+	return ghost && !passUpstream404 &&
+		profile != GhostWelcome && profile != GhostDark
+}
+
+// convergeUpstream404 reescribe un 404 QUE VIENE DEL BACKEND a la
+// página nginx byte-exacta. Sin esto el cuerpo del framework del
+// origin (el JSON {"detail":"Not Found"} de FastAPI, el HTML de
+// Django/Rails…) delata el stack por más que se scrubeen headers, y
+// peor: el investigador distingue "denegado por el edge" de "el path
+// no existe en la app" — el oráculo que ghost existe para borrar.
+// Se descarta el body original y TODOS los headers del upstream: el
+// set final es exactamente el de un deny (CT, Server, Content-Length),
+// nada que varíe según qué produjo el 404.
+func convergeUpstream404(resp *http.Response) {
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(nginx404))
+	resp.ContentLength = int64(len(nginx404))
+	resp.Header = http.Header{
+		"Content-Type":   []string{"text/html"},
+		"Server":         []string{"nginx"},
+		"Content-Length": []string{strconv.Itoa(len(nginx404))},
+	}
 }
 
 // upstreamErrWriter: ErrorHandler de los reverse proxies. Origin

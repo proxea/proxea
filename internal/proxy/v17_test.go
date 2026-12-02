@@ -77,6 +77,77 @@ func TestGhostDenyUniform(t *testing.T) {
 	}
 }
 
+// TestGhostUpstream404Converge: un 404 QUE VIENE DEL BACKEND (la app
+// no tiene ese path) se reescribe a la página nginx byte-exacta — sin
+// ello el JSON del framework fingerprintea el origin y distingue
+// "denegado" de "no existe". Es la promesa central del ghost mode:
+// deny honeypot y path-inexistente son indistinguibles byte a byte.
+func TestGhostUpstream404Converge(t *testing.T) {
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			w.Write([]byte("ok"))
+			return
+		}
+		// backend estilo FastAPI: JSON 404 + header propio de la app
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Request-Id", "abc123")
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"detail":"Not Found"}`))
+	}, ghostCfg("nginx"), nil)
+
+	missing := reqIP(e, "10.9.3.1", "GET", "http://edge/no-existe", "x", nil)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("upstream 404 convergido cambió status: %d", missing.Code)
+	}
+	if strings.Contains(missing.Body.String(), "detail") ||
+		strings.Contains(missing.Body.String(), "json") {
+		t.Fatalf("body del framework pasó intacto: %q", missing.Body.String())
+	}
+	if missing.Header().Get("X-Request-Id") != "" {
+		t.Fatal("header de la app sobrevivió a la convergencia")
+	}
+	if ct := missing.Header().Get("Content-Type"); ct != "text/html" {
+		t.Fatalf("Content-Type convergido = %q", ct)
+	}
+	if sv := missing.Header().Get("Server"); sv != "nginx" {
+		t.Fatalf("Server convergido = %q", sv)
+	}
+	// LA promesa del demo: deny honeypot y path-inexistente son
+	// byte-idénticos — no hay oráculo que los distinga.
+	denied := reqIP(e, "10.9.3.2", "GET", "http://edge/.env", "x", nil)
+	if missing.Code != denied.Code || missing.Body.String() != denied.Body.String() {
+		t.Fatalf("no convergen: missing=%d/%q denied=%d/%q",
+			missing.Code, missing.Body.String(), denied.Code, denied.Body.String())
+	}
+	// y la ruta real sigue pasando intacta — la convergencia no se traga
+	// respuestas legítimas.
+	ok := reqIP(e, "10.9.3.3", "GET", "http://edge/", "x", nil)
+	if ok.Code != 200 || ok.Body.String() != "ok" {
+		t.Fatalf("tráfico legítimo afectado: %d/%q", ok.Code, ok.Body.String())
+	}
+}
+
+// TestGhostUpstream404PassThrough: opt-out para APIs cuyo contrato usa
+// JSON 404 — ghost_pass_upstream_404: true deja pasar el 404 del
+// backend tal cual.
+func TestGhostUpstream404PassThrough(t *testing.T) {
+	cfg := ghostCfg("nginx")
+	cfg.GhostPassUpstream404 = true
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"detail":"Not Found"}`))
+	}, cfg, nil)
+
+	w := reqIP(e, "10.9.4.1", "GET", "http://edge/no-existe", "x", nil)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status: %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), `"detail"`) {
+		t.Fatalf("opt-out no preservó el body del contrato: %q", w.Body.String())
+	}
+}
+
 // TestGhostOffLegacy: ghost apagado conserva el deny JSON histórico.
 func TestGhostOffLegacy(t *testing.T) {
 	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {

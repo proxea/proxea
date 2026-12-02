@@ -255,27 +255,28 @@ func main() {
 			default: // cola llena → se descarta (nunca frenar el edge)
 			}
 		},
-		Audit:               audit,
-		Secret:              firstNonEmpty(cfg.EdgeSecret, cfg.AdminToken),
-		MaxBodyKB:           int(cfg.Rate.MaxBody / 1024),
-		AllowedMeth:         cfg.AllowedMeth,
-		TarpitSecs:          cfg.Tarpit.Seconds,
-		AllowCIDRs:          cfg.AllowCIDRs,
-		Honeypots:           cfg.HoneypotPaths,
-		PrivatePaths:        cfg.PrivatePaths,
-		PrivateCIDRs:        cfg.PrivateCIDRs,
-		JSChallenge:         cfg.JSChallenge,
-		ChallengeSecret:     cfg.ChallengeSecret,
-		ChallengeDifficulty: cfg.ChallengeDifficulty,
-		Enum404Burst:        cfg.Enum404BurstVal(),
-		Enum404WindowS:      cfg.Enum404WindowS,
-		AuthPostBurst:       cfg.AuthPostBurstVal(),
-		AuthPostWindowS:     cfg.AuthPostWindowS,
-		AuthPaths:           cfg.AuthPaths,
-		Botshape:            cfg.BotshapeEnabled(),
-		Ghost:               cfg.GhostMode,
-		GhostProfile:        cfg.GhostProfile,
-		GhostJitterMS:       cfg.GhostJitterMS,
+		Audit:                audit,
+		Secret:               firstNonEmpty(cfg.EdgeSecret, cfg.AdminToken),
+		MaxBodyKB:            int(cfg.Rate.MaxBody / 1024),
+		AllowedMeth:          cfg.AllowedMeth,
+		TarpitSecs:           cfg.Tarpit.Seconds,
+		AllowCIDRs:           cfg.AllowCIDRs,
+		Honeypots:            cfg.HoneypotPaths,
+		PrivatePaths:         cfg.PrivatePaths,
+		PrivateCIDRs:         cfg.PrivateCIDRs,
+		JSChallenge:          cfg.JSChallenge,
+		ChallengeSecret:      cfg.ChallengeSecret,
+		ChallengeDifficulty:  cfg.ChallengeDifficulty,
+		Enum404Burst:         cfg.Enum404BurstVal(),
+		Enum404WindowS:       cfg.Enum404WindowS,
+		AuthPostBurst:        cfg.AuthPostBurstVal(),
+		AuthPostWindowS:      cfg.AuthPostWindowS,
+		AuthPaths:            cfg.AuthPaths,
+		Botshape:             cfg.BotshapeEnabled(),
+		Ghost:                cfg.GhostMode,
+		GhostProfile:         cfg.GhostProfile,
+		GhostJitterMS:        cfg.GhostJitterMS,
+		GhostPassUpstream404: cfg.GhostPassUpstream404,
 	})
 	if err != nil {
 		log.Fatalf("edge: %v", err)
@@ -442,7 +443,8 @@ func pullLoop(ctl *control.Client, cfg *config.Config, h *rules.Holder,
 				})
 			}
 			m, warns := proxy.CompileVhosts(specs, cfg.OriginInsecure,
-				cfg.OriginAllowPrivate, cfg.GhostMode)
+				cfg.OriginAllowPrivate, cfg.GhostMode,
+				proxy.Rewrite404Decide(cfg.GhostMode, cfg.GhostProfile, cfg.GhostPassUpstream404))
 			for _, w := range warns {
 				log.Printf("pull vhost: %s", w)
 			}
@@ -688,7 +690,8 @@ func loadCachedConfig(cfg *config.Config, h *rules.Holder, vh *proxy.Vhosts,
 	}
 	h.Put(rules.Compile(env.Rules))
 	if vh != nil && len(env.Vhosts) > 0 {
-		m, warns := proxy.CompileVhosts(env.Vhosts, insecure, allowPrivate, ghost)
+		m, warns := proxy.CompileVhosts(env.Vhosts, insecure, allowPrivate, ghost,
+			proxy.Rewrite404Decide(cfg.GhostMode, cfg.GhostProfile, cfg.GhostPassUpstream404))
 		for _, w := range warns {
 			log.Printf("cache vhost: %s", w)
 		}
