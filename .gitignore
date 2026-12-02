@@ -1,6 +1,8 @@
-# binaries / build
-proxea-edge
-proxea-cli
+# binaries / build — root-anchored: unanchored names would also match
+# the cmd/proxea-edge and cmd/proxea-cli SOURCE directories at depth
+/proxea-edge
+/proxea-cli
+bin/
 *.exe
 dist/
 
@@ -15,8 +17,9 @@ __pycache__/
 .venv/
 venv/
 
-# local config ? never commit real secrets
-edge.yaml
+# local config — never commit real secrets. Root-anchored so the
+# tracked demo config at demo/config/edge.yaml is unaffected.
+/edge.yaml
 control.env
 *.local.yaml
 

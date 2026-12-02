@@ -70,7 +70,7 @@ admin_token: CAMBIAR_HMAC_ADMIN
 # Modo: blocking SOLO con flag explícita — waf_blocking: true, o
 # thresholds.detection_only: false. Default = solo detectar/loggear:
 # el edge sirve tráfico real y un false positive en blocking tira la
-# license API. Medir primero en detection, endurecer después.
+# production API. Medir primero en detection, endurecer después.
 # waf_blocking: false
 
 # Response header scrubbing (siempre activo, sin flag): las respuestas

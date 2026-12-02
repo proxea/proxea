@@ -1,0 +1,59 @@
+# proxea-edge — DEMO config. Tuned so attacks trip scoring within seconds.
+# These tokens are demo-only, obviously — never reuse this file in production.
+
+mode: edge
+listen: 0.0.0.0:8091
+admin_listen: 0.0.0.0:8092
+backend: http://target:8080
+
+edge_secret: demo-edge-secret-not-for-production
+admin_token: demo-admin-token-change-me
+
+# the showcase: every denial looks exactly like a stock nginx
+ghost_mode: true
+ghost_profile: nginx
+
+honeypot_paths: ["/wp-admin", "/.env", "/phpmyadmin", "/wp-login.php", "/.git"]
+
+allowed_methods: [GET, POST, HEAD]
+
+thresholds:
+  tarpit_score: 65
+  ban_score: 85
+  ban_seconds: 600
+  global_rps: 400
+  score_decay: 0.92
+  detection_only: false   # demo shows the WAF actually blocking
+
+waf_crs: true
+waf_blocking: true
+
+# attack-pattern detection, tightened for demo speed
+enum_404_burst: 8
+enum_404_window_s: 60
+auth_post_burst: 8
+auth_post_window_s: 60
+auth_paths: ["/login", "/auth", "/signin"]
+botshape: true
+
+rate:
+  per_min: 120
+  burst: 30
+  max_body: 65536
+
+tarpit:
+  seconds: 8
+
+# real L4 bans inside the demo network namespace (cap_add NET_ADMIN)
+nft_bans: true
+nft_ban_table: inet proxea-fw
+nft_ban_set: banned4
+nft_set: proxea_ban
+nft_dry_run: false
+
+control_url: http://control:8090
+control_token: demo-control-token-not-for-production
+tenant_id: demo
+
+audit_log: /tmp/audit.jsonl
+config_cache: /tmp/edge.cached.yaml

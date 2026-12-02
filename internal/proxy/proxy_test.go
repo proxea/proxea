@@ -75,7 +75,7 @@ func TestCleanPassesToBackend(t *testing.T) {
 	defer backend.Close()
 	w := req(t, e, "GET", "http://edge/health", "Mozilla/5.0")
 	if w.Code != 200 || w.Body.String() != "ok" {
-		t.Fatalf("limpio debiÃ³ proxear 200: %d %s", w.Code, w.Body)
+		t.Fatalf("limpio debió proxear 200: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -84,7 +84,7 @@ func TestSignatureDenyUniform(t *testing.T) {
 	defer backend.Close()
 	w := req(t, e, "GET", "http://edge/../../etc/passwd", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("traversal debiÃ³ 403: %d", w.Code)
+		t.Fatalf("traversal debió 403: %d", w.Code)
 	}
 	if w.Body.String() != string(denyBody) {
 		t.Fatalf("deny no uniforme: %q", w.Body)
@@ -96,31 +96,31 @@ func TestMethodDeny(t *testing.T) {
 	defer backend.Close()
 	w := req(t, e, "DELETE", "http://edge/", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("DELETE debiÃ³ 403: %d", w.Code)
+		t.Fatalf("DELETE debió 403: %d", w.Code)
 	}
 }
 
 func TestRateLimitDeny(t *testing.T) {
 	e, backend := testEdge(t, 0.1)
 	defer backend.Close()
-	e.rl = ratelimit.New(1, 2, 0) // 2 burst â†’ el 3ro cae
+	e.rl = ratelimit.New(1, 2, 0) // 2 burst → el 3ro cae
 	for i := 0; i < 2; i++ {
 		req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	}
 	w := req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("rate debiÃ³ 403: %d", w.Code)
+		t.Fatalf("rate debió 403: %d", w.Code)
 	}
 }
 
 func TestFailClosedNoBackend(t *testing.T) {
 	_, err := New(Config{Secret: "x"})
 	if err == nil {
-		t.Fatal("sin backend debiÃ³ fallar (fail-closed)")
+		t.Fatal("sin backend debió fallar (fail-closed)")
 	}
 	_, err = New(Config{Backend: &url.URL{}, Secret: ""})
 	if err == nil {
-		t.Fatal("sin secret debiÃ³ fallar (fail-closed)")
+		t.Fatal("sin secret debió fallar (fail-closed)")
 	}
 }
 
@@ -148,22 +148,22 @@ func TestHoneypotDeny(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// prefijo + case-insensitive â†’ 403 sin llegar al backend
+	// prefijo + case-insensitive → 403 sin llegar al backend
 	for _, p := range []string{"/wp-admin/options.php", "/WP-Admin", "/.git/config"} {
 		w := req(t, e, "GET", "http://edge"+p, "Mozilla/5.0")
 		if w.Code != 403 {
-			t.Fatalf("honeypot %s debiÃ³ 403: %d", p, w.Code)
+			t.Fatalf("honeypot %s debió 403: %d", p, w.Code)
 		}
 	}
 	// un prefijo parecido pero no trampa pasa
 	w := req(t, e, "GET", "http://edge/wp-administer", "Mozilla/5.0")
-	// /wp-admin ES prefijo de /wp-administer â†’ tambiÃ©n trampa. OK es 403.
+	// /wp-admin ES prefijo de /wp-administer → también trampa. OK es 403.
 	if w.Code != 403 {
-		t.Fatalf("prefijo honeypot debiÃ³ 403: %d", w.Code)
+		t.Fatalf("prefijo honeypot debió 403: %d", w.Code)
 	}
 	w = req(t, e, "GET", "http://edge/legit", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("ruta limpia debiÃ³ 200: %d", w.Code)
+		t.Fatalf("ruta limpia debió 200: %d", w.Code)
 	}
 }
 
@@ -208,7 +208,7 @@ func TestRouteLongestPrefix(t *testing.T) {
 	for path, want := range cases {
 		w := req(t, e, "GET", "http://edge"+path, "Mozilla/5.0")
 		if w.Body.String() != want {
-			t.Fatalf("%s â†’ %q, esperaba %q", path, w.Body.String(), want)
+			t.Fatalf("%s → %q, esperaba %q", path, w.Body.String(), want)
 		}
 	}
 }
@@ -239,17 +239,17 @@ func TestRouteRateRule(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		w := req(t, e, "POST", "http://edge/api/login", "Mozilla/5.0")
 		if w.Code != 200 {
-			t.Fatalf("hit %d debiÃ³ pasar: %d", i, w.Code)
+			t.Fatalf("hit %d debió pasar: %d", i, w.Code)
 		}
 	}
 	w := req(t, e, "POST", "http://edge/api/login", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("route_rate debiÃ³ 403: %d", w.Code)
+		t.Fatalf("route_rate debió 403: %d", w.Code)
 	}
 	// otra ruta no consume el bucket
 	w = req(t, e, "GET", "http://edge/otra", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("otra ruta debiÃ³ 200: %d", w.Code)
+		t.Fatalf("otra ruta debió 200: %d", w.Code)
 	}
 }
 
@@ -273,12 +273,12 @@ func TestChallengeFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// score alto sembrado â†’ el prÃ³ximo request cruza tarpit sin ban
+	// score alto sembrado → el próximo request cruza tarpit sin ban
 	e.sent.AddScore("10.0.0.9", 60)
-	// 1. request sin cookie â†’ 200 pÃ¡gina challenge (no tarpit)
+	// 1. request sin cookie → 200 página challenge (no tarpit)
 	w := req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "var chal=") {
-		t.Fatalf("debiÃ³ servir challenge: %d %s", w.Code, w.Body.String()[:80])
+		t.Fatalf("debió servir challenge: %d %s", w.Code, w.Body.String()[:80])
 	}
 	// extraer chal del HTML: var chal="<exp>.<sig>",diff=2,
 	body := w.Body.String()
@@ -295,9 +295,9 @@ func TestChallengeFlow(t *testing.T) {
 		}
 	}
 	if nonce == "" {
-		t.Fatal("no se hallÃ³ nonce PoW")
+		t.Fatal("no se halló nonce PoW")
 	}
-	// 3. POST verify â†’ cookie px_ch
+	// 3. POST verify → cookie px_ch
 	r2 := httptest.NewRequest("POST", "http://edge"+challengePath, bytes.NewReader(
 		[]byte(fmt.Sprintf(`{"chal":%q,"nonce":%q}`, chal, nonce))))
 	r2.RemoteAddr = "10.0.0.9:1234"
@@ -306,7 +306,7 @@ func TestChallengeFlow(t *testing.T) {
 	w2 := httptest.NewRecorder()
 	e.ServeHTTP(w2, r2)
 	if w2.Code != 200 || !strings.Contains(w2.Body.String(), `"ok":true`) {
-		t.Fatalf("verify debiÃ³ 200: %d %s", w2.Code, w2.Body.String())
+		t.Fatalf("verify debió 200: %d %s", w2.Code, w2.Body.String())
 	}
 	var ck *http.Cookie
 	for _, c := range w2.Result().Cookies() {
@@ -317,7 +317,7 @@ func TestChallengeFlow(t *testing.T) {
 	if ck == nil {
 		t.Fatal("sin cookie px_ch")
 	}
-	// 4. request con cookie â†’ pasa al backend (challenge_ok + halve)
+	// 4. request con cookie → pasa al backend (challenge_ok + halve)
 	r3 := httptest.NewRequest("GET", "http://edge/", nil)
 	r3.RemoteAddr = "10.0.0.9:1234"
 	r3.Header.Set("User-Agent", "Mozilla/5.0")
@@ -326,9 +326,9 @@ func TestChallengeFlow(t *testing.T) {
 	w3 := httptest.NewRecorder()
 	e.ServeHTTP(w3, r3)
 	if w3.Code != 200 || w3.Body.String() != "ok" {
-		t.Fatalf("con cookie debiÃ³ proxear: %d", w3.Code)
+		t.Fatalf("con cookie debió proxear: %d", w3.Code)
 	}
-	// 5. verify con nonce malo â†’ 403
+	// 5. verify con nonce malo → 403
 	r4 := httptest.NewRequest("POST", "http://edge"+challengePath,
 		bytes.NewReader([]byte(fmt.Sprintf(`{"chal":%q,"nonce":"zzz"}`, chal))))
 	r4.RemoteAddr = "10.0.0.9:1234"
@@ -336,7 +336,7 @@ func TestChallengeFlow(t *testing.T) {
 	w4 := httptest.NewRecorder()
 	e.ServeHTTP(w4, r4)
 	if w4.Code != 403 {
-		t.Fatalf("PoW malo debiÃ³ 403: %d", w4.Code)
+		t.Fatalf("PoW malo debió 403: %d", w4.Code)
 	}
 }
 
@@ -349,7 +349,7 @@ func TestChallengeOffNoPage(t *testing.T) {
 	}, nil)
 	w := req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 403 || strings.Contains(w.Body.String(), "var chal=") {
-		t.Fatalf("sin challenge debiÃ³ tarpit 403: %d", w.Code)
+		t.Fatalf("sin challenge debió tarpit 403: %d", w.Code)
 	}
 }
 
@@ -384,7 +384,7 @@ func TestIPtoASNEnrichment(t *testing.T) {
 		t.Fatalf("200 esperado: %d", w.Code)
 	}
 	if got.Country != "US" || !strings.HasPrefix(got.ASN, "AS65000") {
-		t.Fatalf("iptoasn no enriqueciÃ³: %+v", got)
+		t.Fatalf("iptoasn no enriqueció: %+v", got)
 	}
 }
 
@@ -409,47 +409,47 @@ func TestMetricsEndpoint(t *testing.T) {
 	}
 }
 
-// Allowlist dinÃ¡mica = EXENCIÃ“N del pipeline, no gate: una IP fuera de
+// Allowlist dinámica = EXENCIÓN del pipeline, no gate: una IP fuera de
 // la lista sigue el pipeline normal (NO se deniega); una dentro salta
-// TODO â€” score alto, mÃ©todo prohibido, lo que sea.
+// TODO — score alto, método prohibido, lo que sea.
 func TestDynamicAllowlist(t *testing.T) {
 	e, backend := testEdge(t, 0.05)
 	defer backend.Close()
 	_, n, _ := net.ParseCIDR("172.31.0.0/16")
 	e.dynAllow.Set([]*net.IPNet{n})
-	// RemoteAddr 10.0.0.9 NO estÃ¡ en 10.9/16 â†’ pipeline normal â†’
-	// request limpio pasa (regresiÃ³n: la allowlist no gatea).
+	// RemoteAddr 10.0.0.9 NO está en 10.9/16 → pipeline normal →
+	// request limpio pasa (regresión: la allowlist no gatea).
 	w := req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("fuera de allowlist debiÃ³ seguir pipeline normal: %d", w.Code)
+		t.Fatalf("fuera de allowlist debió seguir pipeline normal: %d", w.Code)
 	}
-	// pero sin exenciÃ³n sÃ­ aplican las reglas: mÃ©todo prohibido â†’ 403
+	// pero sin exención sí aplican las reglas: método prohibido → 403
 	w = req(t, e, "DELETE", "http://edge/", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("DELETE fuera de allowlist debiÃ³ 403: %d", w.Code)
+		t.Fatalf("DELETE fuera de allowlist debió 403: %d", w.Code)
 	}
-	// IP con score de ban: fuera de allowlist quedarÃ­a tarpit/ban
+	// IP con score de ban: fuera de allowlist quedaría tarpit/ban
 	e.sent.AddScore("10.0.0.9", 100)
 	w = req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("score 100 fuera de allowlist debiÃ³ 403: %d", w.Code)
+		t.Fatalf("score 100 fuera de allowlist debió 403: %d", w.Code)
 	}
-	// meto 10.0/8 dinÃ¡micamente â†’ exento: score 100 Y mÃ©todo malo pasan
+	// meto 10.0/8 dinámicamente → exento: score 100 Y método malo pasan
 	_, n2, _ := net.ParseCIDR("10.0.0.0/8")
 	e.dynAllow.Set([]*net.IPNet{n, n2})
 	w = req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("allowlisted con score 100 debiÃ³ 200 (exento): %d", w.Code)
+		t.Fatalf("allowlisted con score 100 debió 200 (exento): %d", w.Code)
 	}
 	w = req(t, e, "DELETE", "http://edge/", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("allowlisted con DELETE debiÃ³ 200 (exento): %d", w.Code)
+		t.Fatalf("allowlisted con DELETE debió 200 (exento): %d", w.Code)
 	}
-	// lista vacÃ­a â†’ la IP vuelve al pipeline (sigue ban_active) â†’ 403
+	// lista vacía → la IP vuelve al pipeline (sigue ban_active) → 403
 	e.dynAllow.Set(nil)
 	w = req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("al vaciar allowlist el ban debiÃ³ aplicar: %d", w.Code)
+		t.Fatalf("al vaciar allowlist el ban debió aplicar: %d", w.Code)
 	}
 }
 
@@ -470,7 +470,7 @@ func TestResponseHeaderScrubbing(t *testing.T) {
 		w.Header().Set("X-Pingback", "http://x/xmlrpc.php")
 		w.Header().Set("X-Version", "1.2.3")
 		w.Header().Set("X-Proxea-Origin-Auth", "secreto-rebotado")
-		// headers normales que SÃ deben pasar:
+		// headers normales que SÍ deben pasar:
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Set-Cookie", "sess=abc; HttpOnly")
 		w.Header().Set("X-Request-Id", "req-123")
@@ -494,7 +494,7 @@ func TestResponseHeaderScrubbing(t *testing.T) {
 	}
 	w := req(t, e, "GET", "http://edge/", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("request debiÃ³ 200: %d", w.Code)
+		t.Fatalf("request debió 200: %d", w.Code)
 	}
 	resp := w.Result()
 	for _, h := range []string{
@@ -504,7 +504,7 @@ func TestResponseHeaderScrubbing(t *testing.T) {
 		"X-Proxea-Origin-Auth",
 	} {
 		if got := resp.Header.Get(h); got != "" {
-			t.Fatalf("header %s=%q llegÃ³ al cliente (no scrubbed)", h, got)
+			t.Fatalf("header %s=%q llegó al cliente (no scrubbed)", h, got)
 		}
 	}
 	for h, want := range map[string]string{
@@ -521,35 +521,35 @@ func TestResponseHeaderScrubbing(t *testing.T) {
 func TestTarpitOnHighScore(t *testing.T) {
 	e, backend := testEdge(t, 0.05)
 	defer backend.Close()
-	// sqlmap+no_auth=47; segundo hit: 47*0.92+47=90 â‰¥85 â†’ ban+tarpit
+	// sqlmap+no_auth=47; segundo hit: 47*0.92+47=90 ≥85 → ban+tarpit
 	req(t, e, "GET", "http://edge/a", "sqlmap/1.7")
 	start := time.Now()
 	w := req(t, e, "GET", "http://edge/b", "sqlmap/1.7")
 	if w.Code != 403 {
-		t.Fatalf("tarpit debiÃ³ 403: %d", w.Code)
+		t.Fatalf("tarpit debió 403: %d", w.Code)
 	}
 	if time.Since(start) < 40*time.Millisecond {
-		t.Fatal("tarpit debiÃ³ tardar ~tarpitSecs")
+		t.Fatal("tarpit debió tardar ~tarpitSecs")
 	}
-	// ban activo â†’ siguiente tambiÃ©n tarpit
+	// ban activo → siguiente también tarpit
 	w2 := req(t, e, "GET", "http://edge/c", "Mozilla/5.0")
 	if w2.Code != 403 {
-		t.Fatalf("ban activo debiÃ³ 403: %d", w2.Code)
+		t.Fatalf("ban activo debió 403: %d", w2.Code)
 	}
 }
 
 // TestPatchBlocksInDetectionMode: con el engine principal en
 // detection_only, las waf_directives del control (patch engine)
-// bloquean de verdad â€” 403 + reason waf:patch:<id> + mÃ©trica
+// bloquean de verdad — 403 + reason waf:patch:<id> + métrica
 // patchblock. Sin match del patch pasa; regla no empujada por el
-// control (disabled) tambiÃ©n pasa.
+// control (disabled) también pasa.
 func TestPatchBlocksInDetectionMode(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	}))
 	defer backend.Close()
 	bu, _ := url.Parse(backend.URL)
-	// main engine en DetectionOnly: observa, jamÃ¡s corta por regla
+	// main engine en DetectionOnly: observa, jamás corta por regla
 	wfe, err := waf.New("SecRuleEngine DetectionOnly\n"+
 		`SecRule REQUEST_URI "@contains /shadow" "id:1,phase:1,deny,status:403"`,
 		waf.DetectionOnly)
@@ -578,10 +578,10 @@ func TestPatchBlocksInDetectionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// request que matchea el patch â†’ 403 REAL pese a detection_only
+	// request que matchea el patch → 403 REAL pese a detection_only
 	w := req(t, e, "GET", "http://edge/atak", "Mozilla/5.0")
 	if w.Code != 403 {
-		t.Fatalf("patch debiÃ³ 403 en detection_only: %d", w.Code)
+		t.Fatalf("patch debió 403 en detection_only: %d", w.Code)
 	}
 	if w.Body.String() != string(denyBody) {
 		t.Fatalf("deny no uniforme: %q", w.Body)
@@ -590,28 +590,28 @@ func TestPatchBlocksInDetectionMode(t *testing.T) {
 		t.Fatalf("falta reason waf:patch: %v", sink.reasons())
 	}
 
-	// request sin match del patch â†’ pasa al backend
+	// request sin match del patch → pasa al backend
 	w = req(t, e, "GET", "http://edge/legit", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("sin match del patch debiÃ³ 200: %d", w.Code)
+		t.Fatalf("sin match del patch debió 200: %d", w.Code)
 	}
 	// regla "disabled" (no llega del control): el patch no la conoce
 	w = req(t, e, "GET", "http://edge/otra", "Mozilla/5.0")
 	if w.Code != 200 {
-		t.Fatalf("regla ausente del control bloqueÃ³: %d", w.Code)
+		t.Fatalf("regla ausente del control bloqueó: %d", w.Code)
 	}
 
-	// mÃ©trica patchblock en el endpoint prometheus
+	// métrica patchblock en el endpoint prometheus
 	mw := httptest.NewRecorder()
 	e.MetricsHandler(mw, httptest.NewRequest("GET", "/_proxea/metrics", nil))
 	if !strings.Contains(mw.Body.String(),
 		`proxea_detect_events_total{kind="patchblock"} 1`) {
-		t.Fatalf("mÃ©trica patchblock ausente:\n%s", mw.Body.String())
+		t.Fatalf("métrica patchblock ausente:\n%s", mw.Body.String())
 	}
 }
 
-// TestDetectMetrics: proxea_detect_events_total{kind=â€¦} en
-// /_proxea/metrics â€” cada detector cuenta donde dispara.
+// TestDetectMetrics: proxea_detect_events_total{kind=…} en
+// /_proxea/metrics — cada detector cuenta donde dispara.
 func TestDetectMetrics(t *testing.T) {
 	e, backend := testEdge(t, 0.05)
 	defer backend.Close()

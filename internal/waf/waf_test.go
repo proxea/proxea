@@ -10,7 +10,7 @@ import (
 
 func TestCheckURI_Clean(t *testing.T) {
 	for _, u := range []string{
-		"/", "/api/login", "/assets/app.js?v=2", "/u/andr%20foto.png",
+		"/", "/api/login", "/assets/app.js?v=2", "/u/avatar%20upload.png",
 	} {
 		if hit := CheckURI(u); hit != "" {
 			t.Fatalf("%s matcheo %s, esperaba limpio", u, hit)
@@ -180,8 +180,8 @@ func TestEngine_CRS_CleanRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("GET", "http://x/api/licenses/check?k=abc123", nil)
-	req.Header.Set("User-Agent", "license-client/2.1")
+	req := httptest.NewRequest("GET", "http://x/api/users/me?session=abc123", nil)
+	req.Header.Set("User-Agent", "mobile-app/2.1")
 	req.RemoteAddr = "9.9.9.9:443"
 	res := blk.Inspect(req, httptest.NewRecorder())
 	if res.FastHit != "" || res.CorazaHit || res.Blocked {

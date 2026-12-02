@@ -40,7 +40,7 @@ func edgeConVhosts(t *testing.T, vh *Vhosts, routes []Route,
 	return e, backend
 }
 
-// reqHost dispara un request con Host explÃ­cito (y headers opcionales).
+// reqHost dispara un request con Host explícito (y headers opcionales).
 func reqHost(t *testing.T, e *Edge, target, host string,
 	hdrs map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -77,8 +77,8 @@ func TestVhostMatchNormalize(t *testing.T) {
 		"CLIENTE.COM":         "cliente.com",  // case
 		"cliente.com:8443":    "cliente.com",  // port-strip
 		"cliente.com.":        "cliente.com",  // trailing dot
-		"www.cliente.com":     "cliente.com",  // www â†’ apex
-		"shop.com":            "www.shop.com", // apex â†’ www (twin)
+		"www.cliente.com":     "cliente.com",  // www → apex
+		"shop.com":            "www.shop.com", // apex → www (twin)
 		"www.shop.com:443":    "www.shop.com", // twin + puerto
 		"otro.com":            "",             // sin match
 		"sub.cliente.com":     "",             // subdominio no es twin
@@ -110,14 +110,14 @@ func TestVhostProxySecretInjectAndStrip(t *testing.T) {
 	e, backend := edgeConVhosts(t, vh, nil, nil)
 	defer backend.Close()
 
-	// cliente intenta inyectar el header â†’ el edge lo pisa con el secreto real
+	// cliente intenta inyectar el header → el edge lo pisa con el secreto real
 	w := reqHost(t, e, "http://edge/x", "Cliente.COM:8443",
 		map[string]string{"X-Proxea-Origin-Auth": "INYECTADO"})
 	if w.Code != 200 || w.Body.String() != "desde-origin" {
-		t.Fatalf("vhost debiÃ³ proxy-ear al origin: %d %q", w.Code, w.Body.String())
+		t.Fatalf("vhost debió proxy-ear al origin: %d %q", w.Code, w.Body.String())
 	}
 	if gotAuth != "px_secreto" {
-		t.Fatalf("origin recibiÃ³ auth %q (esperaba px_secreto, no spoof)", gotAuth)
+		t.Fatalf("origin recibió auth %q (esperaba px_secreto, no spoof)", gotAuth)
 	}
 	if gotFwdHost != "Cliente.COM:8443" {
 		t.Fatalf("X-Forwarded-Host=%q esperaba host original", gotFwdHost)
@@ -149,14 +149,14 @@ func TestVhostSecretStripEnDefaultBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// host sin vhost â†’ default; el header inyectado NO puede llegar
+	// host sin vhost → default; el header inyectado NO puede llegar
 	w := reqHost(t, e, "http://edge/", "otro.com",
 		map[string]string{"X-Proxea-Origin-Auth": "INYECTADO"})
 	if w.Code != 200 {
-		t.Fatalf("default debiÃ³ 200: %d", w.Code)
+		t.Fatalf("default debió 200: %d", w.Code)
 	}
 	if gotAuth != "" {
-		t.Fatalf("backend recibiÃ³ %q â€” el strip de entrada fallÃ³", gotAuth)
+		t.Fatalf("backend recibió %q — el strip de entrada falló", gotAuth)
 	}
 }
 
@@ -182,21 +182,21 @@ func TestVhostPrefixRouteWins(t *testing.T) {
 	defer backend.Close()
 
 	// Host matchea vhost: el dominio provisionado gana a rutas GLOBALES
-	// sin Host â€” todo su namespace pertenece al origin del cliente (si
-	// no, el catch-all "/" eclipsarÃ­a el dominio: bug visto en prod).
+	// sin Host — todo su namespace pertenece al origin del cliente (si
+	// no, el catch-all "/" eclipsaría el dominio: bug visto en prod).
 	w := reqHost(t, e, "http://edge/api/x", "cliente.com", nil)
 	if w.Body.String() != "desde-origin" {
-		t.Fatalf("vhost debiÃ³ ganar a ruta global: %q", w.Body.String())
+		t.Fatalf("vhost debió ganar a ruta global: %q", w.Body.String())
 	}
-	// ruta global sÃ­ aplica en host SIN vhost (fallback normal)
+	// ruta global sí aplica en host SIN vhost (fallback normal)
 	w = reqHost(t, e, "http://edge/api/x", "otro.com", nil)
 	if w.Body.String() != "desde-ruta" {
-		t.Fatalf("ruta global debiÃ³ aplicar en host sin vhost: %q", w.Body.String())
+		t.Fatalf("ruta global debió aplicar en host sin vhost: %q", w.Body.String())
 	}
 }
 
-// Una ruta con Host fijado sÃ­ gana al vhost del mismo host â€”
-// override explÃ­cito por dominio (ej. /admin â†’ nuestro panel).
+// Una ruta con Host fijado sí gana al vhost del mismo host —
+// override explícito por dominio (ej. /admin → nuestro panel).
 func TestHostScopedRouteWinsOverVhost(t *testing.T) {
 	mk := func(body string) (*httptest.Server, *url.URL) {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -220,11 +220,11 @@ func TestHostScopedRouteWinsOverVhost(t *testing.T) {
 
 	w := reqHost(t, e, "http://edge/admin/panel", "cliente.com", nil)
 	if w.Body.String() != "desde-ruta-host" {
-		t.Fatalf("ruta host-scoped debiÃ³ ganar al vhost: %q", w.Body.String())
+		t.Fatalf("ruta host-scoped debió ganar al vhost: %q", w.Body.String())
 	}
 	w = reqHost(t, e, "http://edge/otra", "cliente.com", nil)
 	if w.Body.String() != "desde-origin" {
-		t.Fatalf("path fuera de ruta host-scoped debiÃ³ ir al vhost: %q", w.Body.String())
+		t.Fatalf("path fuera de ruta host-scoped debió ir al vhost: %q", w.Body.String())
 	}
 }
 
@@ -234,10 +234,10 @@ func TestVhostFallbackDefault(t *testing.T) {
 	})
 	e, backend := edgeConVhosts(t, vh, nil, nil)
 	defer backend.Close()
-	// Host que no es vhost ni ruta â†’ backend default (jamÃ¡s deny)
+	// Host que no es vhost ni ruta → backend default (jamás deny)
 	w := reqHost(t, e, "http://edge/", "desconocido.com", nil)
 	if w.Code != 200 || w.Body.String() != "ok" {
-		t.Fatalf("sin vhost match debiÃ³ caer al default: %d %q", w.Code, w.Body.String())
+		t.Fatalf("sin vhost match debió caer al default: %d %q", w.Code, w.Body.String())
 	}
 }
 
@@ -267,7 +267,7 @@ func TestVhostACMEHostPolicy(t *testing.T) {
 	}, false, true, false)
 	vh.Set(m)
 	if vh.HasExact("cliente.com") || !vh.HasExact("nuevo.com") {
-		t.Fatal("HostPolicy no siguiÃ³ el swap de la tabla")
+		t.Fatal("HostPolicy no siguió el swap de la tabla")
 	}
 }
 
@@ -291,10 +291,10 @@ func TestOriginHealthUpDown(t *testing.T) {
 	}
 	// Health ordenado por dominio: [down.com, up.com]
 	if h[0].Domain != "down.com" || h[0].Up || h[0].Fails != 1 {
-		t.Fatalf("down.com debiÃ³ up=false fails=1: %+v", h[0])
+		t.Fatalf("down.com debió up=false fails=1: %+v", h[0])
 	}
 	if h[1].Domain != "up.com" || !h[1].Up || h[1].Fails != 0 {
-		t.Fatalf("up.com debiÃ³ up=true fails=0: %+v", h[1])
+		t.Fatalf("up.com debió up=true fails=0: %+v", h[1])
 	}
 	// segundo probe: down acumula fails consecutivos
 	vh.CheckOrigins(hc)
@@ -327,9 +327,9 @@ func TestVhostTelemetryAndMetrics(t *testing.T) {
 	}
 	reqHost(t, e, "http://edge/", "otro.com", nil)
 	if lastEv.Vhost != "" {
-		t.Fatalf("default backend no debiÃ³ llevar vhost: %+v", lastEv)
+		t.Fatalf("default backend no debió llevar vhost: %+v", lastEv)
 	}
-	// mÃ©trica: serie con label vhost en ambas variantes
+	// métrica: serie con label vhost en ambas variantes
 	w := httptest.NewRecorder()
 	e.MetricsHandler(w, httptest.NewRequest("GET", "/_proxea/metrics", nil))
 	out := w.Body.String()
@@ -352,7 +352,7 @@ func TestVhostTelemetryAndMetrics(t *testing.T) {
 func TestCompileVhostsDescartaRotos(t *testing.T) {
 	m, warns := CompileVhosts([]VhostSpec{
 		{Domain: "", OriginURL: "http://o.example"},    // sin dominio
-		{Domain: "malo.com", OriginURL: "sin-esquema"}, // origin invÃ¡lido
+		{Domain: "malo.com", OriginURL: "sin-esquema"}, // origin inválido
 		{Domain: "dup.com", OriginURL: "http://o.example"},
 		{Domain: "DUP.com:443", OriginURL: "http://o2.example"}, // dup normalizado
 		{Domain: "ok.com", OriginURL: "https://o3.example:8443"},
@@ -365,7 +365,7 @@ func TestCompileVhostsDescartaRotos(t *testing.T) {
 	}
 }
 
-// SSRF guard: origins que resuelven a IP no pÃºblica se descartan con
+// SSRF guard: origins que resuelven a IP no pública se descartan con
 // allowPrivate=false (default producto). Cubre loopback literal,
 // metadata cloud, ULA y scheme no-http.
 func TestCompileVhostsSSRFGuard(t *testing.T) {
@@ -378,14 +378,14 @@ func TestCompileVhostsSSRFGuard(t *testing.T) {
 		{Domain: "f.com", OriginURL: "ftp://ftp.example.com"},
 	}, false, false, false)
 	if len(m) != 0 {
-		t.Fatalf("SSRF guard dejÃ³ pasar: %v", m)
+		t.Fatalf("SSRF guard dejó pasar: %v", m)
 	}
 	if len(warns) != 6 {
 		t.Fatalf("warns=%d esperaba 6: %v", len(warns), warns)
 	}
 }
 
-// TestVhostResponseScrubbed: el scrubbing tambiÃ©n aplica al origin del
+// TestVhostResponseScrubbed: el scrubbing también aplica al origin del
 // vhost (tercer punto de salida del edge).
 func TestVhostResponseScrubbed(t *testing.T) {
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -405,12 +405,12 @@ func TestVhostResponseScrubbed(t *testing.T) {
 
 	w := reqHost(t, e, "http://edge/", "cliente.com", nil)
 	if w.Code != 200 || w.Body.String() != "desde-origin" {
-		t.Fatalf("vhost debiÃ³ proxy-ear: %d %q", w.Code, w.Body.String())
+		t.Fatalf("vhost debió proxy-ear: %d %q", w.Code, w.Body.String())
 	}
 	resp := w.Result()
 	for _, h := range []string{"Server", "X-Powered-By", "X-Generator", "X-Proxea-Origin-Auth"} {
 		if got := resp.Header.Get(h); got != "" {
-			t.Fatalf("vhost: header %s=%q llegÃ³ al cliente", h, got)
+			t.Fatalf("vhost: header %s=%q llegó al cliente", h, got)
 		}
 	}
 	if resp.Header.Get("Content-Type") != "text/plain" {

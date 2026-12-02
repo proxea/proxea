@@ -55,7 +55,7 @@ will explain why, openly.
   on Proxea (please report them upstream — but do tell us if you find
   impact through Proxea's integration).
 - Denial of service against the edge by volumetric traffic alone
-  (rate limiting has documented limits — see `docs/` limitations).
+  (rate limiting has documented limits — see the limitations doc at https://proxea.dev/docs/04-limitations).
 - Self-XSS, missing best-practice headers without exploit impact,
   scanner output without a demonstrated attack.
 

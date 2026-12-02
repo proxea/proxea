@@ -3,7 +3,7 @@
 
 Uso: python probes.py --edge http://127.0.0.1:8091 --admin http://127.0.0.1:8092
 
-Verifica: limpio pasa, firmas bloquean uniforme, método raro bloquea,
+Verifica: limpio pasa, firmas bloquean (403 legacy u ghost 404), método raro bloquea,
 rate limit dispara, sqlmap acumula ban+tarpit, status responde,
 honeypot/metrics/challenge/rutas (SKIP si el feature está off).
 Escribe RESULTS.md con la tabla de resultados.
@@ -18,6 +18,17 @@ import urllib.error
 
 CLEAN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120"
 BOT = "curl/8.5.0"  # bot_ua: suma score sin bloquear (para challenge)
+
+GHOST_SIG = b"<hr><center>nginx</center>"
+
+
+def is_denial(code, body):
+    """Negación válida en cualquier modo: 403 legacy (deny JSON) o ghost
+    404 con la forma byte-exacta de un nginx pelado. En ghost mode TODO
+    deny es 404 — un assert de 403 haría fallar deploys correctos."""
+    if code == 403:
+        return True
+    return code == 404 and GHOST_SIG in body
 
 
 def hit(edge, method, path, ua, timeout=30, ip="10.9.9.1", body=None,
@@ -66,12 +77,12 @@ def main():
         ("xss", "/x?q=%3Cscript%3E"),
         ("env_leak", "/.env"),
     ]):
-        code, _, _, _ = hit(args.edge, "GET", path, CLEAN, ip=f"10.9.8.{20+i}")
-        check(f"firma {name} -> 403", code == 403, f"HTTP {code}")
+        code, _, body, _ = hit(args.edge, "GET", path, CLEAN, ip=f"10.9.8.{20+i}")
+        check(f"firma {name} -> denial", is_denial(code, body), f"HTTP {code}")
 
     # 3. método raro
-    code, _, _, _ = hit(args.edge, "DELETE", "/", CLEAN, ip="10.9.9.11")
-    check("metodo DELETE -> 403", code == 403, f"HTTP {code}")
+    code, _, body, _ = hit(args.edge, "DELETE", "/", CLEAN, ip="10.9.9.11")
+    check("metodo DELETE -> denial", is_denial(code, body), f"HTTP {code}")
 
     # 4. admin status
     req = urllib.request.Request(args.admin + "/_proxea/status")
@@ -91,12 +102,25 @@ def main():
 
     # 6. honeypot: /.git/config no es firma WAF — 403 implica honeypot.
     #    200 → feature off (SKIP).
-    code, _, _, _ = hit(args.edge, "GET", "/.git/config", CLEAN,
-                        ip="10.9.9.30")
-    if code == 403:
-        check("honeypot /.git -> 403", True, "HTTP 403")
+    code, _, body, _ = hit(args.edge, "GET", "/.git/config", CLEAN,
+                           ip="10.9.9.30")
+    if is_denial(code, body):
+        check("honeypot /.git -> denial", True, f"HTTP {code}")
     else:
-        skip("honeypot /.git -> 403", f"HTTP {code} (honeypot_paths vacío?)")
+        skip("honeypot /.git -> denial", f"HTTP {code} (honeypot_paths vacío?)")
+
+    # 6b. GHOST UNIFORMITY — la promesa central del producto: la trampa
+    #     y el path que jamás existió responden con los MISMOS bytes.
+    #     Solo aplica en ghost mode; en legacy 403 los cuerpos difieren.
+    c1, _, b1, _ = hit(args.edge, "GET", "/.env", CLEAN, ip="10.9.9.31")
+    c2, _, b2, _ = hit(args.edge, "GET", "/no-such-path-px-e2e", CLEAN,
+                       ip="10.9.9.31")
+    if GHOST_SIG in b1 or GHOST_SIG in b2:
+        check("ghost: deny == nonexistent (mismos bytes)",
+              c1 == c2 and b1 == b2,
+              f"env={c1}/{len(b1)}b random={c2}/{len(b2)}b")
+    else:
+        skip("ghost: deny == nonexistent (mismos bytes)", "ghost mode off")
 
     # 7. metrics: endpoint admin en texto Prometheus
     req = urllib.request.Request(args.admin + "/_proxea/metrics")

@@ -388,7 +388,6 @@ func newVhostProxy(origin *url.URL, secret string, tr http.RoundTripper, errFn f
 			// inbound pudo venir del proxy frontal); XFF lo concatena
 			// el ReverseProxy automáticamente.
 			r.Header.Set("X-Real-IP", clientIP(r))
-			r.Header.Set("X-Forwarded-By", "proxea-edge")
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			scrubHeaders(resp.Header)

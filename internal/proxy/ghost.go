@@ -2,27 +2,28 @@
 //
 // El deny JSON ({"status":"denied"}) delata un producto de seguridad:
 // un scanner lo ve una vez y sabe que hay WAF, que puede fuzzear
-// diferencias entre vÃ­as de deny, y que el sitio "vale la pena".
-// En ghost mode TODA vÃ­a de negaciÃ³n devuelve lo mismo que un nginx
-// pelado sin site configurado: la pÃ¡gina 404 bit-exacta (o la welcome
+// diferencias entre vías de deny, y que el sitio "vale la pena".
+// En ghost mode TODA vía de negación devuelve lo mismo que un nginx
+// pelado sin site configurado: la página 404 bit-exacta (o la welcome
 // page, o silencio cerrando el socket). El investigador no obtiene
-// ni status distintivo, ni body distintivo, ni header distintivo â€”
+// ni status distintivo, ni body distintivo, ni header distintivo —
 // "no existe".
 //
 // Perfiles (yaml ghost_profile):
-//   nginx   â€” 404 + pÃ¡gina nginx default + Server: nginx (recomendado)
-//   welcome â€” 200 + pÃ¡gina "Welcome to nginx!" (decoy: parece server
-//             reciÃ©n instalado sin configurar â€” "aquÃ­ no hay nada")
-//   dark    â€” cierra la conexiÃ³n sin responder (puerto muerto; solo
-//             para paranoicos, puede alertar mÃ¡s que ayudar)
-//   (ghost off / perfil desconocido â†’ nginx 404 cuando ghost on)
+//
+//	nginx   — 404 + página nginx default + Server: nginx (recomendado)
+//	welcome — 200 + página "Welcome to nginx!" (decoy: parece server
+//	          recién instalado sin configurar — "aquí no hay nada")
+//	dark    — cierra la conexión sin responder (puerto muerto; solo
+//	          para paranoicos, puede alertar más que ayudar)
+//	(ghost off / perfil desconocido → nginx 404 cuando ghost on)
 //
 // Uniformidad que se preserva: mismo status, mismos headers, mismo
 // body para cualquier deny (method, WAF, rate, honeypot, canary,
-// cred-canary, sentinel, reglas). Retry-After se borra â€” un 404 con
-// Retry-After delatarÃ­a rate-limit. Los errores de upstream NO son
-// deny: devuelven la pÃ¡gina nginx 502 (un origin caÃ­do detrÃ¡s de
-// nginx se ve asÃ­ â€” sigue sin delatar el edge).
+// cred-canary, sentinel, reglas). Retry-After se borra — un 404 con
+// Retry-After delataría rate-limit. Los errores de upstream NO son
+// deny: devuelven la página nginx 502 (un origin caído detrás de
+// nginx se ve así — sigue sin delatar el edge).
 package proxy
 
 import (
@@ -33,15 +34,15 @@ import (
 	"github.com/proxea/proxea/internal/tarpit"
 )
 
-// Perfiles ghost (yaml ghost_profile; desconocido â†’ nginx).
+// Perfiles ghost (yaml ghost_profile; desconocido → nginx).
 const (
 	GhostNginx   = "nginx"
 	GhostWelcome = "welcome"
 	GhostDark    = "dark"
 )
 
-// PÃ¡ginas bit-exact de nginx con server_tokens off (prod tÃ­pico).
-// 404/502: estructura fija <title><h1><hr><center>nginx â€” mismo cuerpo
+// Páginas bit-exact de nginx con server_tokens off (prod típico).
+// 404/502: estructura fija <title><h1><hr><center>nginx — mismo cuerpo
 // que sirve un nginx pelado.
 var nginx404 = []byte("<html>\r\n" +
 	"<head><title>404 Not Found</title></head>\r\n" +
@@ -59,7 +60,7 @@ var nginx502 = []byte("<html>\r\n" +
 	"</body>\r\n" +
 	"</html>\r\n")
 
-// PÃ¡gina index.html default del paquete nginx (decoy welcome).
+// Página index.html default del paquete nginx (decoy welcome).
 var nginxWelcome = []byte(`<!DOCTYPE html>
 <html>
 <head>
@@ -85,9 +86,9 @@ Commercial support is available at
 </html>
 `)
 
-// writeGhost sirve la pÃ¡gina nginx del status dado. Mismo set de
+// writeGhost sirve la página nginx del status dado. Mismo set de
 // headers que un nginx real: Content-Type text/html, Server: nginx.
-// Go aÃ±ade Content-Length solo al terminar el handler.
+// Go añade Content-Length solo al terminar el handler.
 func writeGhost(w http.ResponseWriter, status int) {
 	body := nginx404
 	if status == http.StatusBadGateway {
@@ -104,8 +105,8 @@ func writeGhostBody(w http.ResponseWriter, status int, body []byte) {
 }
 
 // upstreamErrWriter: ErrorHandler de los reverse proxies. Origin
-// caÃ­do = 502 pÃ¡gina nginx en ghost mode (es lo que devolverÃ­a un
-// nginx real con upstream muerto); legacy â†’ deny JSON.
+// caído = 502 página nginx en ghost mode (es lo que devolvería un
+// nginx real con upstream muerto); legacy → deny JSON.
 func upstreamErrWriter(ghost bool) func(http.ResponseWriter) {
 	if ghost {
 		return func(w http.ResponseWriter) {
@@ -116,7 +117,7 @@ func upstreamErrWriter(ghost bool) func(http.ResponseWriter) {
 }
 
 // serveTarpit: el castigo temporal es el mismo; la piel cambia con
-// ghost â€” nginx 404 colgando en vez del JSON deny que delata al edge.
+// ghost — nginx 404 colgando en vez del JSON deny que delata al edge.
 func (e *Edge) serveTarpit(w http.ResponseWriter) {
 	if e.ghost {
 		tarpit.ServeGhost(w, e.tarpitS, nginx404)
@@ -125,10 +126,10 @@ func (e *Edge) serveTarpit(w http.ResponseWriter) {
 	tarpit.Serve(w, e.tarpitS)
 }
 
-// deny centraliza TODA negaciÃ³n del pipeline. Ghost off â†’ JSON legacy.
-// Ghost on â†’ respuesta indistinguible de un nginx sin site: 404 page
+// deny centraliza TODA negación del pipeline. Ghost off → JSON legacy.
+// Ghost on → respuesta indistinguible de un nginx sin site: 404 page
 // (default), welcome decoy (200) o socket cerrado (dark). El jitter
-// opcional aÃ±ade latencia variable para que el timing de un deny no
+// opcional añade latencia variable para que el timing de un deny no
 // sea distinguible del de una respuesta de origin.
 func (e *Edge) deny(w http.ResponseWriter) {
 	if !e.ghost {
@@ -139,7 +140,7 @@ func (e *Edge) deny(w http.ResponseWriter) {
 		j := e.ghostJitter / 2
 		time.Sleep(j + time.Duration(rand.Int63n(int64(j)+1)))
 	}
-	// uniformidad dura: ningÃºn header puede delatar la vÃ­a de deny
+	// uniformidad dura: ningún header puede delatar la vía de deny
 	// (Retry-After en un "404" = rate limit descubierto).
 	w.Header().Del("Retry-After")
 	switch e.ghostProfile {
@@ -149,7 +150,7 @@ func (e *Edge) deny(w http.ResponseWriter) {
 			_ = conn.Close()
 			return
 		}
-		writeGhost(w, http.StatusNotFound) // sin hijack â†’ 404
+		writeGhost(w, http.StatusNotFound) // sin hijack → 404
 	case GhostWelcome:
 		writeGhostBody(w, http.StatusOK, nginxWelcome)
 	default: // nginx y cualquier valor desconocido

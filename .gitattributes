@@ -7,5 +7,6 @@
 
 # binary explicitness
 *.png binary
+*.webp binary
 *.gif binary
 *.jpg binary

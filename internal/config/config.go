@@ -121,7 +121,7 @@ type Config struct {
 	// waf_blocking: Coraza CORTA requests que disparen reglas. El
 	// default seguro es solo detectar: blocking exige opt-in explícito
 	// (este flag o thresholds.detection_only: false). El edge sirve
-	// tráfico real — un false positive en blocking tira la license API.
+	// tráfico real — un false positive en blocking tira la API en produccion.
 	WAFBlocking bool `yaml:"waf_blocking"`
 
 	// Edge cache de estáticos (v1.6): GET a rutas con extensión

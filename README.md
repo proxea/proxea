@@ -15,7 +15,7 @@ client → nginx (TLS) → proxea-edge ─┬─ allow → your backend
                                                (or tarpit, or silence)
 ```
 
-**Status: public beta.** It defended a production license API through months
+**Status: public beta.** It defended a production API through months
 of real attack traffic before being open-sourced. Self-hosted, single binary,
 no SaaS, no telemetry.
 

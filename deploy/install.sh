@@ -30,6 +30,11 @@ echo "[4/5] config (NO sobrescribe existente)"
 [ -f "$ETC/control.env" ] || printf 'PROXEA_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 32)" > "$ETC/control.env"
 chmod 600 "$ETC/control.env"
 
+echo "[4b/5] probes e2e (deploy/deploy.sh los invoca post-deploy)"
+install -m 0755 deploy/probes.sh /opt/proxea/probes.sh
+mkdir -p /opt/proxea/tests/e2e
+install -m 0644 tests/e2e/probes.py /opt/proxea/tests/e2e/probes.py
+
 echo "[5/5] systemd"
 install -m 0644 deploy/proxea-edge.service /etc/systemd/system/
 install -m 0644 deploy/proxea-control.service /etc/systemd/system/
