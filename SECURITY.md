@@ -13,11 +13,9 @@ Open a private security advisory on this repository
 the report confidential, encrypted in transit, and threaded — we can
 discuss details, credit you, and coordinate disclosure in one place.
 
-**Alternative: email** `security@proxea.dev`
-
-If you use email, include enough detail to reproduce the issue:
-affected version/commit, configuration context, and impact. Do not
-include real production secrets or third-party data in the report.
+Include enough detail to reproduce the issue: affected version or
+commit, configuration context, and impact. Do not include real
+production secrets or third-party data in the report.
 
 Please **do not** open public issues for security vulnerabilities.
 
@@ -55,7 +53,7 @@ will explain why, openly.
   on Proxea (please report them upstream — but do tell us if you find
   impact through Proxea's integration).
 - Denial of service against the edge by volumetric traffic alone
-  (rate limiting has documented limits — see the limitations doc at https://proxea.dev/docs/04-limitations).
+  (rate limiting has documented limits — see [docs/04-limitations.md](docs/04-limitations.md)).
 - Self-XSS, missing best-practice headers without exploit impact,
   scanner output without a demonstrated attack.
 

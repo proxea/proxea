@@ -100,9 +100,9 @@ curl -i https://your-domain/.env
 curl http://127.0.0.1:8092/_proxea/fingerprint
 ```
 
-Full guide: [docs/quickstart](https://proxea.dev/docs/quickstart) ·
-[configuration reference](https://proxea.dev/docs/configuration) ·
-[threat model](https://proxea.dev/docs/threat-model)
+Full guide: [quickstart guide](docs/01-quickstart.md) ·
+[configuration reference](docs/02-configuration.md) ·
+[threat model](docs/03-threat-model.md)
 
 ## Try the demo
 
@@ -146,7 +146,7 @@ your own.*
   *you* specifically, kernel-level DDoS floods beyond your pipe, or
   application-layer bugs in your own code. The honest version of what it
   does and doesn't defend against is in the
-  [threat model](https://proxea.dev/docs/threat-model).
+  [threat model](docs/03-threat-model.md).
 
 ## Architecture
 
