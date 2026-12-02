@@ -12,6 +12,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# un solo smoke por rama: pushear encima cancela el run obsoleto en vez
+# de quemar minutos en paralelo validando un arbol que ya nadie defiende
+concurrency:
+  group: demo-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   demo:
     runs-on: ubuntu-latest
