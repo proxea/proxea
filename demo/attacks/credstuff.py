@@ -34,7 +34,14 @@ def attempt(user: str, pw: str):
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return r.status, time.time() - t0, r.read()
     except urllib.error.HTTPError as e:
-        return e.code, time.time() - t0, e.read()
+        # the tarpit drip-feeds the error body — reading it can outlast
+        # the timeout. The status already carries the signal; a body that
+        # never finishes IS the tarpit note, so don't die trying.
+        try:
+            body = e.read()
+        except Exception:
+            body = b""
+        return e.code, time.time() - t0, body
     except Exception as e:
         return -1, time.time() - t0, str(e).encode()
 
