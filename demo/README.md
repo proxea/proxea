@@ -57,6 +57,27 @@ docker compose up -d --force-recreate edge   # fresh netns, fresh scores
 
 (Bans here carry a 10-minute TTL, so waiting works too.)
 
+## The maze — for crawlers, not attackers
+
+The demo also runs the anti-crawler maze. Fetch this in your browser or
+with curl:
+
+```bash
+curl http://localhost:8080/articles/anything-at-all
+```
+
+Every path under `/articles/` serves a generated article — deterministic,
+plausible-looking, and absolutely meaningless. Every page links 12-24
+deeper pages, which link deeper still: an infinite labyrinth no crawler
+ever leaves, poisoning the dataset it feeds as a bonus. And
+`http://localhost:8080/robots.txt` disallows `/articles/` — so the only
+crawlers that ever enter are the ones that ignore robots.txt. They
+select themselves.
+
+Watch the events feed while you fetch maze pages: `decision="maze"` —
+visibility without scoring. The maze doesn't ban; banning would free the
+crawler. The labyrinth is the punishment.
+
 ## Verify ghost mode yourself
 
 ```bash

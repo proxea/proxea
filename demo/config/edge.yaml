@@ -18,6 +18,13 @@ ghost_profile: nginx
 
 honeypot_paths: ["/wp-admin", "/.env", "/phpmyadmin", "/wp-login.php", "/.git"]
 
+# the maze: crawlers that ignore robots.txt fall into an infinite
+# poison labyrinth — every page deterministic, every link deeper in
+maze_enabled: true
+maze_prefix: "/articles/"
+maze_delay_ms: 120
+maze_robots: true
+
 allowed_methods: [GET, POST, HEAD]
 
 thresholds:

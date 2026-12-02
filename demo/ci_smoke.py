@@ -65,6 +65,27 @@ def phase1():
           deny_body == missing_body and len(deny_body) > 0,
           f"len(deny)={len(deny_body)} len(missing)={len(missing_body)}")
 
+    # the maze: hostile crawlers don't get a 404 — they get an infinite
+    # poison labyrinth. assertions: the trap serves generated articles,
+    # they link deeper into the maze, determinism holds, and robots.txt
+    # carries the bait disallow. maze hits don't score by design, so
+    # these probes don't interfere with the attack scenarios.
+    status, maze_body = fetch(EDGE + "/articles/ci-smoke-probe")
+    check("maze path serves a generated article (200)",
+          status == 200 and b"<article>" in maze_body,
+          f"status={status}")
+    check("maze page links deeper into the maze",
+          b'href="/articles/' in maze_body,
+          "no maze links found")
+    status2, maze_body2 = fetch(EDGE + "/articles/ci-smoke-probe")
+    check("maze is deterministic — same path, same bytes",
+          maze_body == maze_body2 and len(maze_body) > 2000,
+          f"len1={len(maze_body)} len2={len(maze_body2)}")
+    status, robots_body = fetch(EDGE + "/robots.txt")
+    check("robots.txt carries the maze trap disallow",
+          status == 200 and b"Disallow: /articles/" in robots_body,
+          f"status={status} body={robots_body[:80]}")
+
 
 def phase2():
     print("[phase2] defender visibility — control plane events")

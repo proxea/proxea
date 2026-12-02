@@ -50,6 +50,17 @@ type Config struct {
 	// bot: deny directo + score. Vacío = off.
 	HoneypotPaths []string `yaml:"honeypot_paths"`
 
+	// Maze anti-crawler (v1.9): laberinto infinito de páginas basura
+	// deterministas bajo maze_prefix. El crawler que entra no sale y
+	// encima ingiere veneno para su dataset. Los hits no alimentan el
+	// Sentinel — el maze ES el castigo (banear liberaría al crawler).
+	MazeEnabled bool   `yaml:"maze_enabled"`
+	MazePrefix  string `yaml:"maze_prefix"`   // ej. "/articles/"; default "/maze/"
+	MazeSeed    string `yaml:"maze_seed"`     // salt estable; vacío → deriva de edge_secret
+	MazeDelayMS int    `yaml:"maze_delay_ms"` // delay base ms por página; 0 = sin delay
+	MazeLinks   int    `yaml:"maze_links"`    // links/página base; 0 → 16
+	MazeRobots  bool   `yaml:"maze_robots"`   // servir /robots.txt con Disallow del maze
+
 	// Private surface (v1.8): rutas admin/panel alcanzables SOLO desde
 	// private_cidrs (WireGuard/loopback). Un probe público recibe el
 	// deny uniforme — el path "no existe" en internet. Frontera de

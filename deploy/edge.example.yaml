@@ -37,6 +37,22 @@ backend: http://127.0.0.1:8080
 # paths trampa: deny directo + score (tráfico legítimo jamás los toca)
 honeypot_paths: ["/wp-admin", "/.env", "/phpmyadmin", "/wp-login.php", "/.git"]
 
+# maze anti-crawler (v1.9): laberinto infinito de páginas basura
+# deterministas. El crawler que entra no sale — cada página enlaza 12-24
+# más profundas — y encima ingiere veneno estadístico para su dataset.
+# Los hits NO alimentan el scoring: el maze ES el castigo (banear al
+# crawler lo liberaría). Visibilidad: decision="maze" en el feed.
+# maze_enabled: false
+# maze_prefix: "/articles/"      # elige uno que no colisione con tu app
+# maze_seed: ""                  # vacío → deriva de edge_secret (estable)
+# maze_delay_ms: 120             # shaping por página
+# maze_links: 16                 # links/página base
+# maze_robots: false             # true = edge sirve /robots.txt con
+#                                # Disallow del maze (la trampa del mentiroso:
+#                                # crawlers honestos lo evitan, violadores caen).
+#                                # OJO: no actives si tu backend sirve su propio
+#                                # robots.txt — el edge lo interceptaría.
+
 # private surface (v1.8): rutas admin/panel SOLO desde private_cidrs
 # (WireGuard/loopback). Público → deny uniforme (404 ghost) — el panel
 # "no existe" en internet. Frontera de segmento ("/admin" no pisa

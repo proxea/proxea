@@ -64,6 +64,16 @@ Proxea inverts this:
 - **Rate limiting, scoring, tarpits** — per-IP token buckets, decay-based
   scoring, and a ghost-skinned tarpit that wastes attacker time while
   looking like a slow nginx.
+- **The maze** — an infinite poison labyrinth for hostile crawlers. Paths
+  under a configured prefix serve deterministically generated articles:
+  plausible-looking, absolutely meaningless, each linking 12-24 deeper
+  pages. The crawler that enters never leaves — and poisons the dataset
+  it feeds as a bonus. Optional `robots.txt` trap: the edge serves one
+  disallowing the maze, so the only crawlers that enter are the ones that
+  ignore robots.txt. They select themselves.
+- **Proof-of-work anti-bot challenge** — SHA-256 PoW in the browser,
+  verified in O(1) at the edge, cookie-signed for 6h. Humans pass without
+  noticing; bulk automation stops cold.
 - **Threat feeds + ASN/geo** — FireHOL and custom blocklists, ASN lookup
   without MaxMind.
 - **Static asset cache + Brotli** — optional, bounded LRU in RAM.

@@ -80,6 +80,8 @@ type Edge struct {
 	dynAllow   *CIDRs
 	vhosts     *Vhosts  // dominios→origins empujados por control
 	honeypots  []string // prefijos lowercased
+	mz         *maze   // laberinto anti-crawler; nil = off
+	mazeRobots bool    // servir /robots.txt trampa
 	metrics    *Metrics
 	jsOn       bool
 	chalSecret []byte
@@ -130,6 +132,15 @@ type Config struct {
 	TarpitSecs  float64
 	AllowCIDRs  []string
 	Honeypots   []string // prefijos trampa, case-insensitive
+	// v1.9 maze anti-crawler: laberinto infinito venenoso bajo MazePrefix.
+	// Los hits NO alimentan el Sentinel — el maze ES el castigo; banear
+	// al crawler lo liberaría. Eventos decision="maze" en el feed.
+	MazeEnabled  bool
+	MazePrefix   string // ej. "/articles/" — default "/maze/"
+	MazeSeed     string // salt estable; "" → deriva de ChallengeSecret/Secret
+	MazeDelayMS  int    // delay base por página (shaping); 0 = sin delay
+	MazeLinks    int    // links por página base; 0 → 16
+	MazeRobots   bool   // true = el edge sirve /robots.txt con Disallow del maze
 	// v1.8 private surface: rutas admin solo alcanzables desde
 	// PrivateCIDRs (WireGuard/loopback); el resto ve deny uniforme.
 	PrivatePaths []string
@@ -248,6 +259,17 @@ func New(cfg Config) (*Edge, error) {
 	e.ghost = cfg.Ghost
 	e.ghostProfile = cfg.GhostProfile
 	e.ghostJitter = time.Duration(cfg.GhostJitterMS) * time.Millisecond
+	// v1.9 maze: activo solo con flag. El seed default deriva del
+	// secret del edge — estable entre reboots (las páginas no cambian
+	// al reiniciar: parecen contenido estático, no un generador).
+	if cfg.MazeEnabled {
+		seed := cfg.MazeSeed
+		if seed == "" {
+			seed = firstNonEmpty(cfg.ChallengeSecret, cfg.Secret)
+		}
+		e.mz = newMaze(cfg.MazePrefix, seed, cfg.MazeDelayMS, cfg.MazeLinks)
+		e.mazeRobots = cfg.MazeRobots
+	}
 	// convergencia upstream 404: ver Rewrite404Decide.
 	rewrite404 := Rewrite404Decide(cfg.Ghost, cfg.GhostProfile, cfg.GhostPassUpstream404)
 	for _, m := range cfg.AllowedMeth {
@@ -702,6 +724,26 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.botSeen.mark(ip+" "+r.UserAgent(), start) {
 		e.sent.RecordEvent(ip, "botshape")
 		e.metrics.Detect("botshape")
+	}
+
+	// 0.8 maze anti-crawler (v1.9): paths bajo el prefijo sirven el
+	// laberinto infinito — antes del WAF (no gastar análisis en ellos).
+	// No hay deny ni score: el maze ES el castigo, y cualquier crawler
+	// que lo siga se delata solo en el feed (decision="maze").
+	if e.mz != nil {
+		if e.mazeRobots && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			r.URL.Path == "/robots.txt" {
+			ev.Decision, ev.Reason = "maze", "robots"
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(e.mz.robotsTXT())
+			return
+		}
+		if e.mz.hit(r.URL.Path) {
+			ev.Decision, ev.Reason = "maze", "maze"
+			e.mz.serve(w, r.URL.Path)
+			return
+		}
 	}
 
 	// 1. WAF: firmas rápidas + Coraza (según modo)
