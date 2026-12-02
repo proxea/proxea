@@ -1,0 +1,65 @@
+name: demo-smoke
+
+# End-to-end proof that the demo playground actually works: build the full
+# stack from source, boot it, attack it, and assert the defense behaved the
+# way the README claims — ghost byte-convergence, scoring, and defender
+# visibility in the control plane. If this is green, the compose a visitor
+# clones and runs is not a lie.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: build the stack
+        working-directory: demo
+        run: docker compose build
+
+      - name: boot the stack
+        working-directory: demo
+        run: docker compose up -d
+
+      - name: wait for the edge to answer
+        run: |
+          for i in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8080/ || true)
+            if [ -n "$code" ] && [ "$code" != "000" ]; then
+              echo "edge answering after ${i}s — HTTP $code"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "edge never answered" >&2
+          exit 1
+
+      - name: smoke — legit traffic passes, ghost pages converge
+        run: python3 demo/ci_smoke.py phase1
+
+      - name: attack the edge — enumeration scenario
+        working-directory: demo
+        run: docker compose --profile attacks run --rm attacks enumerate
+
+      - name: attack the edge — credential stuffing scenario
+        working-directory: demo
+        run: docker compose --profile attacks run --rm attacks credstuff
+
+      - name: smoke — the control plane saw everything
+        run: python3 demo/ci_smoke.py phase2
+
+      - name: docker logs on failure
+        if: failure()
+        working-directory: demo
+        run: docker compose logs --tail=150
+
+      - name: teardown
+        if: always()
+        working-directory: demo
+        run: docker compose down -v
