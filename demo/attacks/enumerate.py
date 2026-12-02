@@ -24,11 +24,14 @@ PATHS = [
 UA = "Mozilla/5.0 (compatible; dirb-ng/1.0)"
 
 
+TIMEOUT = float(os.environ.get("ATTACK_TIMEOUT") or "15")
+
+
 def hit(path: str):
     req = urllib.request.Request(EDGE + path, headers={"User-Agent": UA})
     t0 = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             body = r.read()
             return r.status, time.time() - t0, body
     except urllib.error.HTTPError as e:

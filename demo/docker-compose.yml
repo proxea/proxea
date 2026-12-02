@@ -88,6 +88,9 @@ services:
       EDGE: http://edge:8091
       CONTROL: http://control:8090
       ADMIN_TOKEN: ${PROXEA_ADMIN_TOKEN:-demo-admin-token-change-me}
+      # CI lo baja para que las fases post-ban (L4 blackhole) no quemen
+      # 15-20s por probe; para el usuario manda el default del script.
+      ATTACK_TIMEOUT: ${ATTACK_TIMEOUT:-}
 
 volumes:
   control-data:

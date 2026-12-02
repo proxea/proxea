@@ -15,7 +15,7 @@ on:
 jobs:
   demo:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -43,12 +43,20 @@ jobs:
       - name: smoke — legit traffic passes, ghost pages converge
         run: python3 demo/ci_smoke.py phase1
 
+      # ATTACK_TIMEOUT=5: once the attacker IP eats the L4 ban every SYN
+      # blackholes until the client timeout — the drama is the point for a
+      # human running the demo, but in CI the events are already generated
+      # and 15-20s per probe per script blows the job budget.
       - name: attack the edge — enumeration scenario
         working-directory: demo
+        env:
+          ATTACK_TIMEOUT: "5"
         run: docker compose --profile attacks run --rm attacks enumerate
 
       - name: attack the edge — credential stuffing scenario
         working-directory: demo
+        env:
+          ATTACK_TIMEOUT: "5"
         run: docker compose --profile attacks run --rm attacks credstuff
 
       - name: smoke — the control plane saw everything

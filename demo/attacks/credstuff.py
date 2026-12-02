@@ -11,6 +11,7 @@ import urllib.request
 import urllib.parse
 
 EDGE = os.environ.get("EDGE", "http://edge:8091")
+TIMEOUT = float(os.environ.get("ATTACK_TIMEOUT") or "20")
 
 CREDS = [
     ("admin", "admin"), ("admin", "password"), ("admin", "123456"),
@@ -30,7 +31,7 @@ def attempt(user: str, pw: str):
         headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded"})
     t0 = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return r.status, time.time() - t0, r.read()
     except urllib.error.HTTPError as e:
         return e.code, time.time() - t0, e.read()

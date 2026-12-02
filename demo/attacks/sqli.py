@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 
 EDGE = os.environ.get("EDGE", "http://edge:8091")
+TIMEOUT = float(os.environ.get("ATTACK_TIMEOUT") or "15")
 
 PAYLOADS = [
     "anvil",  # clean baseline first
@@ -34,7 +35,7 @@ def probe(payload: str):
     req = urllib.request.Request(f"{EDGE}/search?q={q}", headers={"User-Agent": UA})
     t0 = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return r.status, time.time() - t0, r.read()
     except urllib.error.HTTPError as e:
         return e.code, time.time() - t0, e.read()
