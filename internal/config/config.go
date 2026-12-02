@@ -3,6 +3,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"strings"
@@ -356,7 +357,13 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("config read: %w", err)
 	}
 	var c Config
-	if err := yaml.Unmarshal(raw, &c); err != nil {
+	// Decoder estricto: un campo desconocido (casi siempre un typo, p.ej.
+	// `ghost_mod` en vez de `ghost_mode`) es un error de arranque, no una
+	// configuraci�n silenciosamente distinta de la que el operador escribi�.
+	// Fail-closed tambi�n aplica a leer la propia configuraci�n.
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("config parse: %w", err)
 	}
 	c.Defaults()

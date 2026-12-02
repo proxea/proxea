@@ -36,6 +36,15 @@ func TestLoadRejectsBadMode(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsUnknownField(t *testing.T) {
+	// Un typo como `ghost_mod` (por `ghost_mode`) no puede pasar desapercibido:
+	// el edge arrancaría sin ghost mode y el operador creería estar invisible.
+	p := writeTemp(t, "mode: edge\nghost_mod: true\n")
+	if _, err := Load(p); err == nil {
+		t.Fatal("campo desconocido aceptado: el loader debe ser estricto")
+	}
+}
+
 func TestReloadKeepsPreviousOnError(t *testing.T) {
 	good := writeTemp(t, "mode: edge\nlisten: 127.0.0.1:9999\n")
 	c, err := Load(good)
