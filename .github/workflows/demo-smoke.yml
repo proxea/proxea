@@ -59,6 +59,27 @@ jobs:
           ATTACK_TIMEOUT: "5"
         run: docker compose --profile attacks run --rm attacks enumerate
 
+      # docker IPAM reuses the freed IP: the second attack container boots
+      # with the SAME banned address and every SYN blackholes — zero events,
+      # scenario validating nothing (proven empirically in the first runs).
+      # force-recreate gives the edge a fresh network namespace (kernel nft
+      # state gone) and wipes sentinel's in-memory scores: the next scenario
+      # starts as a stranger, exactly like the demo story promises.
+      - name: reset defender state between scenarios
+        working-directory: demo
+        run: |
+          docker compose up -d --force-recreate edge
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8080/ || true)
+            if [ -n "$code" ] && [ "$code" != "000" ]; then
+              echo "edge back after ${i}s — HTTP $code"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "edge never came back" >&2
+          exit 1
+
       - name: attack the edge — credential stuffing scenario
         working-directory: demo
         env:

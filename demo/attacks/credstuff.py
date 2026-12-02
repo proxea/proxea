@@ -47,7 +47,7 @@ def main() -> None:
         if b"nginx" in body:
             note = "  ← nginx 404 (scored out — the login page 'stopped existing')"
         elif dt > 4:
-            note = f"  ← {dt:.0f}s?? that's the tarpit eating your time"
+            note = f"  ← {dt:.0f}s of nothing — tarpit holding you, or the L4 ban blackholing you entirely"
         print(f"[{i:02}] {u}:{p:22} status={status} {dt*1000:6.0f}ms{note}")
         time.sleep(0.3)
     print("\n[*] check the events feed:  docker compose run --rm attacks watch")

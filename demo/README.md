@@ -45,10 +45,17 @@ enumeration pattern, `waf` for the CRS hits, `credstuff` for the login
 hammering — with the score accumulating per IP until the ban decision.
 
 **The ban is real.** Sentinel escalations end in a layer-4 nftables drop
-inside the demo network — not an HTTP error, a firewall rule. Each
-`docker compose run` spawns a fresh container with a fresh IP, which is
-why you can keep attacking after being banned. Real attackers don't get
-that luxury.
+inside the demo network — not an HTTP error, a firewall rule. Once it
+lands, your probes blackhole: every connection times out with no answer
+at all, because docker hands your next attack container the *same*
+recycled IP. That is what being banned feels like — the box stops
+existing. To attack again immediately, reset the defender:
+
+```bash
+docker compose up -d --force-recreate edge   # fresh netns, fresh scores
+```
+
+(Bans here carry a 10-minute TTL, so waiting works too.)
 
 ## Verify ghost mode yourself
 
