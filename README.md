@@ -202,8 +202,7 @@ recorded in sigstore's public transparency log. To verify that what you
 downloaded is what the CI built:
 
 ```sh
-cosign verify-blob SHA256SUMS \
-  --signature SHA256SUMS.sig --certificate SHA256SUMS.pem \
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.bundle \
   --certificate-identity-regexp "github.com/proxea/proxea" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum -c SHA256SUMS --ignore-missing
