@@ -187,6 +187,24 @@ Vulnerabilities are handled through GitHub private vulnerability reporting —
 see [SECURITY.md](SECURITY.md). Do not open public issues for security
 reports.
 
+**Verifying release binaries.** Releases from v1.10.0 onward are built by
+GitHub Actions from the tagged commit, with reproducible-build checking in
+the workflow itself. Every release ships `SHA256SUMS` signed with cosign
+keyless — the signer identity is this repository's release workflow,
+recorded in sigstore's public transparency log. To verify that what you
+downloaded is what the CI built:
+
+```sh
+cosign verify-blob SHA256SUMS \
+  --signature SHA256SUMS.sig --certificate SHA256SUMS.pem \
+  --certificate-identity-regexp "github.com/proxea/proxea" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+Each binary also ships with an SPDX SBOM (`*.sbom.json`, generated with
+syft) listing exactly what went into it.
+
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE).

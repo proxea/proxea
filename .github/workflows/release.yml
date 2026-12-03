@@ -1,0 +1,115 @@
+name: release
+
+# Build, firma y publicación de releases. Se dispara al pushear un tag v*.
+# Produce por plataforma: binario + .sbom.json (syft spdx) — más SHA256SUMS
+# global firmado con cosign keyless (la identidad del firmante ES este
+# workflow en este repo, verificable contra el certificado público de
+# sigstore — sin llaves que gestionar ni filtrar).
+#
+# Verificación para usuarios (documentada en README):
+#   cosign verify-blob SHA256SUMS --signature SHA256SUMS.sig \
+#     --certificate SHA256SUMS.pem \
+#     --certificate-identity-regexp "github.com/proxea/proxea" \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+#   sha256sum -c SHA256SUMS --ignore-missing
+#
+# Herramientas externas pineadas por versión + sha256 (misma convención
+# que el job de gitleaks en ci.yml) — nunca "latest".
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # crear el release y subir assets
+  id-token: write   # OIDC para cosign keyless
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # el tag y la constante edgeVersion del binario deben coincidir —
+      # la versión la lee el control en cada heartbeat; un release con
+      # la versión equivocada es exactamente el bug que ya tuvimos una vez
+      - name: tag matches edgeVersion const
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          CONST=$(grep -oP 'edgeVersion = "\K[0-9.]+' cmd/proxea-edge/main.go)
+          echo "tag=$TAG const=$CONST"
+          test "$TAG" = "$CONST"
+
+      - name: build binaries (reproducible)
+        env:
+          CGO_ENABLED: 0
+        run: |
+          mkdir -p dist
+          for platform in linux/amd64 linux/arm64; do
+            os="${platform%/*}"; arch="${platform#*/}"
+            for bin in proxea-edge proxea-cli; do
+              out="dist/${bin}-${os}-${arch}"
+              echo "building $out"
+              GOOS=$os GOARCH=$arch go build -trimpath \
+                -ldflags "-s -w" -o "$out" "./cmd/$bin"
+            done
+          done
+          # verificación de reproducibilidad: mismo input, mismo hash
+          # en una segunda compilación — si no matchea, el build no es
+          # reproducible y la firma vale menos
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" \
+            -o dist/.repro-check ./cmd/proxea-edge
+          cmp dist/proxea-edge-linux-amd64 dist/.repro-check && \
+            echo "reproducible build confirmed" || \
+            { echo "BUILD NOT REPRODUCIBLE"; exit 1; }
+          rm dist/.repro-check
+
+      - name: checksums
+        run: |
+          cd dist
+          sha256sum proxea-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: install syft (pinned + sha256)
+        run: |
+          curl -sSfLO "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz"
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  syft_1.57.2_linux_amd64.tar.gz" | sha256sum -c -
+          tar xzf syft_1.57.2_linux_amd64.tar.gz syft
+
+      - name: SBOM per binary
+        run: |
+          for bin in dist/proxea-*; do
+            case "$bin" in *SHA256SUMS*) continue;; esac
+            ./syft "$bin" -o spdx-json="${bin}.sbom.json" -q
+          done
+          ls dist/
+
+      - name: install cosign (pinned + sha256)
+        run: |
+          curl -sSfLO "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign-linux-amd64" | sha256sum -c -
+          chmod +x cosign-linux-amd64
+
+      # keyless: la firma se emite contra la identidad OIDC de ESTE workflow
+      # corriendo en ESTE repo — el certificado queda en el log público de
+      # transparencia de sigstore (rekor). Verificación offline posible.
+      - name: sign checksums (cosign keyless)
+        run: |
+          cd dist
+          ../cosign-linux-amd64 sign-blob --yes SHA256SUMS \
+            --output-signature SHA256SUMS.sig \
+            --output-certificate SHA256SUMS.pem
+
+      - name: create release and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            proxea-* SHA256SUMS SHA256SUMS.sig SHA256SUMS.pem
