@@ -158,6 +158,16 @@ your own.*
   does and doesn't defend against is in the
   [threat model](docs/03-threat-model.md).
 
+## Performance
+
+Measured, not vibes: at concurrency 10 the full defensive pipeline adds
+**~0 ms p50 over a featureless Go reverse proxy** (scoring, honeypots,
+telemetry — all of it), while CRS v4 inspection at PL1 costs ~0.5 ms p50 —
+the price any CRS deployment pays, configurable if you don't need it. Every
+number published with methodology, raw data, the noisy rounds we didn't
+cherry-pick out, and a harness you can run yourself:
+[BENCHMARKS.md](BENCHMARKS.md).
+
 ## Architecture
 
 ```

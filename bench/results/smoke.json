@@ -1,0 +1,141 @@
+{
+  "version": "0.1.0",
+  "started_at": "2026-12-03T19:44:40.7435026Z",
+  "ended_at": "2026-12-03T19:44:43.938795Z",
+  "parameters": {
+    "concurrency": 64,
+    "duration_seconds": 1,
+    "warmup_seconds": 0.5,
+    "runs_per_scenario": 1,
+    "request_timeout_seconds": 5,
+    "memory_sample_interval": "200ms",
+    "response_body_bytes": 128,
+    "path": "/bench",
+    "http": "HTTP/1.1 persistent connections, TCP_NODELAY, no TLS",
+    "load_model": "closed-loop; one fixed synthetic X-Real-IP per connection"
+  },
+  "environment": {
+    "goos": "windows",
+    "goarch": "amd64",
+    "go_version": "go1.27.4",
+    "logical_cpu": 16,
+    "bench_version": "0.1.0",
+    "bench_binary_sha256": "338b2f48f742dcf43b56ff3929545837d9f5f99e6c226cb0d44df77132f4e8d0"
+  },
+  "scenarios": [
+    {
+      "name": "direct",
+      "kind": "direct",
+      "description": "client directly to the trivial backend",
+      "target_url": "http://127.0.0.1:18080/bench"
+    },
+    {
+      "name": "bare-proxy",
+      "kind": "bare",
+      "description": "featureless net/http/httputil reverse proxy",
+      "target_url": "http://127.0.0.1:18081/bench"
+    }
+  ],
+  "runs": [
+    {
+      "scenario": "direct",
+      "round": 1,
+      "target_url": "http://127.0.0.1:18080/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18080/bench",
+        "concurrency": 64,
+        "duration_seconds": 1,
+        "warmup_seconds": 0.5,
+        "started_at": "2026-12-03T19:44:41.3263819Z",
+        "ended_at": "2026-12-03T19:44:42.3272221Z",
+        "requests": 105862,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 13550336,
+        "requests_per_second": 105862,
+        "latency_ms": {
+          "count": 105862,
+          "min_ms": 0,
+          "p50_ms": 0.5215,
+          "p90_ms": 1.656,
+          "p95_ms": 2.2971,
+          "p99_ms": 3.4795,
+          "mean_ms": 0.602297,
+          "max_ms": 8.2028
+        },
+        "statuses": {
+          "200": 105862
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      }
+    },
+    {
+      "scenario": "bare-proxy",
+      "round": 1,
+      "target_url": "http://127.0.0.1:18081/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18081/bench",
+        "concurrency": 64,
+        "duration_seconds": 1,
+        "warmup_seconds": 0.5,
+        "started_at": "2026-12-03T19:44:42.9220444Z",
+        "ended_at": "2026-12-03T19:44:43.9266798Z",
+        "requests": 14392,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 1842176,
+        "requests_per_second": 14392,
+        "latency_ms": {
+          "count": 14392,
+          "min_ms": 0,
+          "p50_ms": 3.0643,
+          "p90_ms": 10.0368,
+          "p95_ms": 10.9932,
+          "p99_ms": 13.1157,
+          "mean_ms": 4.427711,
+          "max_ms": 24.1679
+        },
+        "statuses": {
+          "200": 14392
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 8,
+        "start_bytes": 18522112,
+        "end_bytes": 34541568,
+        "mean_bytes": 32565760,
+        "peak_bytes": 34914304
+      }
+    }
+  ],
+  "summary": [
+    {
+      "scenario": "direct",
+      "runs": 1,
+      "median_requests_per_second": 105862,
+      "median_p50_ms": 0.5215,
+      "median_p95_ms": 2.2971,
+      "median_p99_ms": 3.4795,
+      "median_mean_ms": 0.602297,
+      "throughput_overhead_vs_bare_percent": -635.5614230127849,
+      "added_p50_ms_vs_bare": -2.5427999999999997,
+      "added_p99_ms_vs_bare": -9.6362,
+      "latency_overhead_p50_vs_bare_percent": -82.9814313219985,
+      "latency_overhead_p99_vs_bare_percent": -73.47072592389274
+    },
+    {
+      "scenario": "bare-proxy",
+      "runs": 1,
+      "median_requests_per_second": 14392,
+      "median_p50_ms": 3.0643,
+      "median_p95_ms": 10.9932,
+      "median_p99_ms": 13.1157,
+      "median_mean_ms": 4.427711,
+      "median_peak_memory_bytes": 34914304,
+      "throughput_overhead_vs_direct_percent": 86.40494228335002
+    }
+  ]
+}

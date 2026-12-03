@@ -1,0 +1,65 @@
+# proxea-bench edge config: full local pipeline, Coraza/CRS disabled.
+# The secrets are intentionally non-production constants committed only so the
+# benchmark is reproducible. Never reuse them for a real deployment.
+
+mode: edge
+listen: 127.0.0.1:18091
+admin_listen: 127.0.0.1:18092
+backend: http://127.0.0.1:18080
+
+edge_secret: proxea-bench-edge-secret-not-for-production
+admin_token: proxea-bench-admin-token-not-for-production
+
+# Demo-style local edge behavior on the allow path. The benchmark path does
+# not touch honeypots or the maze, but the normal pipeline checks still run.
+ghost_mode: true
+ghost_profile: nginx
+ghost_jitter_ms: 0
+honeypot_paths: ["/wp-admin", "/.env", "/phpmyadmin", "/wp-login.php", "/.git"]
+maze_enabled: true
+maze_prefix: "/articles/"
+maze_delay_ms: 120
+maze_robots: true
+
+allowed_methods: [GET, POST, HEAD]
+
+# Enforcement thresholds are raised so a closed-loop load test is not turned
+# into a tarpit/rate-limit test. The rate limiter and Sentinel still execute
+# their per-request bookkeeping; they just do not mitigate the synthetic load.
+thresholds:
+  tarpit_score: 1000000
+  ban_score: 1000001
+  ban_seconds: 60
+  global_rps: 1000000
+  score_decay: 0.92
+  detection_only: true
+
+rate:
+  per_min: 1000000000
+  burst: 1000000000
+  max_body: 65536
+
+tarpit:
+  seconds: 1
+
+# Behavioral detector state is present as in a normal edge. None of these
+# trigger for the fixed 200-response GET used by the benchmark.
+enum_404_burst: 20
+enum_404_window_s: 60
+auth_post_burst: 15
+auth_post_window_s: 60
+auth_paths: ["/auth", "/login", "/signin", "/api/auth"]
+botshape: true
+
+# Coraza is off here; the always-on fast URI signatures still run. Comparing
+# this scenario with edge-crs-pl1 isolates the CRS evaluation cost.
+waf_crs: false
+waf_blocking: false
+
+# No control plane is required for the benchmark. Dynamic rules, feeds,
+# geo/ASN, virtual patching and remote reporting are therefore absent.
+nft_set: proxea_bench_ban
+nft_dry_run: true
+nft_bans: false
+
+audit_log: bench/run/edge-no-crs-audit.jsonl

@@ -1,0 +1,594 @@
+{
+  "version": "0.1.0",
+  "started_at": "2026-12-03T20:46:46.37143Z",
+  "ended_at": "2026-12-03T20:49:13.5673498Z",
+  "parameters": {
+    "concurrency": 100,
+    "duration_seconds": 10,
+    "warmup_seconds": 2,
+    "runs_per_scenario": 3,
+    "request_timeout_seconds": 5,
+    "memory_sample_interval": "200ms",
+    "response_body_bytes": 128,
+    "path": "/bench",
+    "http": "HTTP/1.1 persistent connections, TCP_NODELAY, no TLS",
+    "load_model": "closed-loop; one fixed synthetic X-Real-IP per connection"
+  },
+  "environment": {
+    "goos": "windows",
+    "goarch": "amd64",
+    "go_version": "go1.27.4",
+    "logical_cpu": 16,
+    "bench_version": "0.1.0",
+    "bench_binary_sha256": "a9274d9240f186ae3ba0527bc59c548a29c5d83fcedbf507475ba1d5a4aded83",
+    "edge_binary_sha256": "a763be24f3ee77504243def84a6f02366c6205c1bf00bdc629399bc6a47921d4"
+  },
+  "scenarios": [
+    {
+      "name": "direct",
+      "kind": "direct",
+      "description": "client directly to the trivial backend",
+      "target_url": "http://127.0.0.1:18080/bench"
+    },
+    {
+      "name": "bare-proxy",
+      "kind": "bare",
+      "description": "featureless net/http/httputil reverse proxy",
+      "target_url": "http://127.0.0.1:18081/bench"
+    },
+    {
+      "name": "edge-no-crs",
+      "kind": "edge",
+      "description": "proxea-edge full pipeline with Coraza/CRS disabled",
+      "config": "edge-no-crs.yaml",
+      "target_url": "http://127.0.0.1:18091/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-no-crs.yaml",
+      "audit_path": "C:\\Projects\\proxea-public\\bench\\run\\edge-no-crs-audit.jsonl",
+      "admin_listen": "127.0.0.1:18092"
+    },
+    {
+      "name": "edge-crs-pl1",
+      "kind": "edge",
+      "description": "proxea-edge full pipeline with OWASP CRS v4 default PL1",
+      "config": "edge-crs-pl1.yaml",
+      "target_url": "http://127.0.0.1:18093/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-crs-pl1.yaml",
+      "audit_path": "C:\\Projects\\proxea-public\\bench\\run\\edge-crs-pl1-audit.jsonl",
+      "admin_listen": "127.0.0.1:18094"
+    }
+  ],
+  "runs": [
+    {
+      "scenario": "direct",
+      "round": 1,
+      "target_url": "http://127.0.0.1:18080/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18080/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:46:48.4554959Z",
+        "ended_at": "2026-12-03T20:46:58.457537Z",
+        "requests": 1110005,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 142080640,
+        "requests_per_second": 111000.5,
+        "latency_ms": {
+          "count": 1110005,
+          "min_ms": 0,
+          "p50_ms": 0.5522,
+          "p90_ms": 2.4433,
+          "p95_ms": 3.2937,
+          "p99_ms": 5.0681,
+          "mean_ms": 0.899536,
+          "max_ms": 15.3129
+        },
+        "statuses": {
+          "200": 1110005
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      }
+    },
+    {
+      "scenario": "bare-proxy",
+      "round": 1,
+      "target_url": "http://127.0.0.1:18081/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18081/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:47:00.6469598Z",
+        "ended_at": "2026-12-03T20:47:10.6967445Z",
+        "requests": 107043,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 13701504,
+        "requests_per_second": 10704.3,
+        "latency_ms": {
+          "count": 107043,
+          "min_ms": 0,
+          "p50_ms": 1.1344,
+          "p90_ms": 19.553,
+          "p95_ms": 20.6539,
+          "p99_ms": 25.8631,
+          "mean_ms": 8.059914,
+          "max_ms": 1017.294
+        },
+        "statuses": {
+          "200": 107043
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 10801152,
+        "end_bytes": 103460864,
+        "mean_bytes": 41442320,
+        "peak_bytes": 103460864
+      }
+    },
+    {
+      "scenario": "edge-no-crs",
+      "round": 1,
+      "target_url": "http://127.0.0.1:18091/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-no-crs.yaml",
+      "measurement": {
+        "url": "http://127.0.0.1:18091/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:47:13.2545419Z",
+        "ended_at": "2026-12-03T20:47:23.4145656Z",
+        "requests": 9470,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 1212160,
+        "requests_per_second": 947,
+        "latency_ms": {
+          "count": 9470,
+          "min_ms": 4.4829,
+          "p50_ms": 103.9103,
+          "p90_ms": 129.5348,
+          "p95_ms": 139.4372,
+          "p99_ms": 167.6642,
+          "mean_ms": 104.90476,
+          "max_ms": 222.5658
+        },
+        "statuses": {
+          "200": 9470
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 63,
+        "start_bytes": 13946880,
+        "end_bytes": 524779520,
+        "mean_bytes": 238810128,
+        "peak_bytes": 524779520
+      }
+    },
+    {
+      "scenario": "edge-crs-pl1",
+      "round": 1,
+      "target_url": "http://127.0.0.1:18093/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-crs-pl1.yaml",
+      "measurement": {
+        "url": "http://127.0.0.1:18093/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:47:26.0530314Z",
+        "ended_at": "2026-12-03T20:47:36.0632061Z",
+        "requests": 52285,
+        "transport_errors": 0,
+        "unexpected_status": 364,
+        "bytes_read": 6700488,
+        "requests_per_second": 5228.5,
+        "latency_ms": {
+          "count": 52285,
+          "min_ms": 0,
+          "p50_ms": 15.2912,
+          "p90_ms": 28.6116,
+          "p95_ms": 31.5587,
+          "p99_ms": 48.8453,
+          "mean_ms": 19.097747,
+          "max_ms": 1161.4699
+        },
+        "statuses": {
+          "200": 51921,
+          "502": 364
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 55803904,
+        "end_bytes": 177717248,
+        "mean_bytes": 150910606,
+        "peak_bytes": 203808768
+      },
+      "warnings": [
+        "364 non-200 responses"
+      ]
+    },
+    {
+      "scenario": "direct",
+      "round": 2,
+      "target_url": "http://127.0.0.1:18080/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18080/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:47:38.1105713Z",
+        "ended_at": "2026-12-03T20:47:48.1139815Z",
+        "requests": 1091899,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 139763072,
+        "requests_per_second": 109189.9,
+        "latency_ms": {
+          "count": 1091899,
+          "min_ms": 0,
+          "p50_ms": 0.5537,
+          "p90_ms": 2.457,
+          "p95_ms": 3.3567,
+          "p99_ms": 5.2614,
+          "mean_ms": 0.914539,
+          "max_ms": 16.8877
+        },
+        "statuses": {
+          "200": 1091899
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      }
+    },
+    {
+      "scenario": "bare-proxy",
+      "round": 2,
+      "target_url": "http://127.0.0.1:18081/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18081/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:47:50.2976326Z",
+        "ended_at": "2026-12-03T20:48:00.310471Z",
+        "requests": 75035,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 9604480,
+        "requests_per_second": 7503.5,
+        "latency_ms": {
+          "count": 75035,
+          "min_ms": 0,
+          "p50_ms": 1.0852,
+          "p90_ms": 20.1339,
+          "p95_ms": 21.8453,
+          "p99_ms": 32.3515,
+          "mean_ms": 13.314102,
+          "max_ms": 4326.7348
+        },
+        "statuses": {
+          "200": 75035
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 10641408,
+        "end_bytes": 177352704,
+        "mean_bytes": 102540069,
+        "peak_bytes": 258756608
+      }
+    },
+    {
+      "scenario": "edge-no-crs",
+      "round": 2,
+      "target_url": "http://127.0.0.1:18091/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-no-crs.yaml",
+      "measurement": {
+        "url": "http://127.0.0.1:18091/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:48:02.5165364Z",
+        "ended_at": "2026-12-03T20:48:12.5284216Z",
+        "requests": 93020,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 11906560,
+        "requests_per_second": 9302,
+        "latency_ms": {
+          "count": 93020,
+          "min_ms": 0,
+          "p50_ms": 10.1855,
+          "p90_ms": 12.7065,
+          "p95_ms": 13.1824,
+          "p99_ms": 21.9921,
+          "mean_ms": 10.743433,
+          "max_ms": 48.4448
+        },
+        "statuses": {
+          "200": 93020
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 13680640,
+        "end_bytes": 57589760,
+        "mean_bytes": 52769238,
+        "peak_bytes": 58019840
+      }
+    },
+    {
+      "scenario": "edge-crs-pl1",
+      "round": 2,
+      "target_url": "http://127.0.0.1:18093/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-crs-pl1.yaml",
+      "measurement": {
+        "url": "http://127.0.0.1:18093/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:48:14.7394877Z",
+        "ended_at": "2026-12-03T20:48:24.74952Z",
+        "requests": 50300,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 6438400,
+        "requests_per_second": 5030,
+        "latency_ms": {
+          "count": 50300,
+          "min_ms": 0.5071,
+          "p50_ms": 14.9102,
+          "p90_ms": 35.6569,
+          "p95_ms": 43.6657,
+          "p99_ms": 65.3276,
+          "mean_ms": 19.847801,
+          "max_ms": 2197.9251
+        },
+        "statuses": {
+          "200": 50300
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 58605568,
+        "end_bytes": 248229888,
+        "mean_bytes": 225400529,
+        "peak_bytes": 283127808
+      }
+    },
+    {
+      "scenario": "direct",
+      "round": 3,
+      "target_url": "http://127.0.0.1:18080/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18080/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:48:26.8514039Z",
+        "ended_at": "2026-12-03T20:48:36.8554817Z",
+        "requests": 1053529,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 134851712,
+        "requests_per_second": 105352.9,
+        "latency_ms": {
+          "count": 1053529,
+          "min_ms": 0,
+          "p50_ms": 0.5618,
+          "p90_ms": 2.5731,
+          "p95_ms": 3.5057,
+          "p99_ms": 5.6169,
+          "mean_ms": 0.94785,
+          "max_ms": 18.9673
+        },
+        "statuses": {
+          "200": 1053529
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      }
+    },
+    {
+      "scenario": "bare-proxy",
+      "round": 3,
+      "target_url": "http://127.0.0.1:18081/bench",
+      "measurement": {
+        "url": "http://127.0.0.1:18081/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:48:39.0353362Z",
+        "ended_at": "2026-12-03T20:48:49.0826016Z",
+        "requests": 78751,
+        "transport_errors": 0,
+        "unexpected_status": 28,
+        "bytes_read": 10077272,
+        "requests_per_second": 7875.1,
+        "latency_ms": {
+          "count": 78751,
+          "min_ms": 0,
+          "p50_ms": 1.0971,
+          "p90_ms": 21.5256,
+          "p95_ms": 23.7851,
+          "p99_ms": 39.1794,
+          "mean_ms": 12.147108,
+          "max_ms": 2669.5299
+        },
+        "statuses": {
+          "200": 78723,
+          "502": 28
+        },
+        "response_body_bytes": 127,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 10641408,
+        "end_bytes": 99381248,
+        "mean_bytes": 57009000,
+        "peak_bytes": 131911680
+      },
+      "warnings": [
+        "28 non-200 responses"
+      ]
+    },
+    {
+      "scenario": "edge-no-crs",
+      "round": 3,
+      "target_url": "http://127.0.0.1:18091/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-no-crs.yaml",
+      "measurement": {
+        "url": "http://127.0.0.1:18091/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:48:51.242377Z",
+        "ended_at": "2026-12-03T20:49:01.2533159Z",
+        "requests": 98564,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 12616192,
+        "requests_per_second": 9856.4,
+        "latency_ms": {
+          "count": 98564,
+          "min_ms": 0,
+          "p50_ms": 10.0851,
+          "p90_ms": 11.6956,
+          "p95_ms": 12.105,
+          "p99_ms": 19.0186,
+          "mean_ms": 10.138813,
+          "max_ms": 54.2767
+        },
+        "statuses": {
+          "200": 98564
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 13856768,
+        "end_bytes": 52457472,
+        "mean_bytes": 46296013,
+        "peak_bytes": 54108160
+      }
+    },
+    {
+      "scenario": "edge-crs-pl1",
+      "round": 3,
+      "target_url": "http://127.0.0.1:18093/bench",
+      "config_path": "C:\\Projects\\proxea-public\\bench\\config\\edge-crs-pl1.yaml",
+      "measurement": {
+        "url": "http://127.0.0.1:18093/bench",
+        "concurrency": 100,
+        "duration_seconds": 10,
+        "warmup_seconds": 2,
+        "started_at": "2026-12-03T20:49:03.4522259Z",
+        "ended_at": "2026-12-03T20:49:13.4733037Z",
+        "requests": 41914,
+        "transport_errors": 0,
+        "unexpected_status": 0,
+        "bytes_read": 5364992,
+        "requests_per_second": 4191.4,
+        "latency_ms": {
+          "count": 41914,
+          "min_ms": 0,
+          "p50_ms": 15.4659,
+          "p90_ms": 38.6894,
+          "p95_ms": 60.0108,
+          "p99_ms": 93.5944,
+          "mean_ms": 23.76391,
+          "max_ms": 2438.2675
+        },
+        "statuses": {
+          "200": 41914
+        },
+        "response_body_bytes": 128,
+        "client_header_detail": "GET with User-Agent, Accept, Accept-Encoding: identity, X-Real-IP and X-Forwarded-For; one fixed test client IP per connection"
+      },
+      "memory": {
+        "samples": 61,
+        "start_bytes": 56164352,
+        "end_bytes": 253947904,
+        "mean_bytes": 217254928,
+        "peak_bytes": 270835712
+      }
+    }
+  ],
+  "summary": [
+    {
+      "scenario": "direct",
+      "runs": 3,
+      "median_requests_per_second": 109189.9,
+      "median_p50_ms": 0.5537,
+      "median_p95_ms": 3.3567,
+      "median_p99_ms": 5.2614,
+      "median_mean_ms": 0.914539,
+      "throughput_overhead_vs_bare_percent": -1286.5208060850018,
+      "added_p50_ms_vs_bare": -0.5434,
+      "added_p99_ms_vs_bare": -27.0901,
+      "latency_overhead_p50_vs_bare_percent": -49.53058062163886,
+      "latency_overhead_p99_vs_bare_percent": -83.73676645596029
+    },
+    {
+      "scenario": "bare-proxy",
+      "runs": 3,
+      "median_requests_per_second": 7875.1,
+      "median_p50_ms": 1.0971,
+      "median_p95_ms": 21.8453,
+      "median_p99_ms": 32.3515,
+      "median_mean_ms": 12.147108,
+      "median_peak_memory_bytes": 131911680,
+      "throughput_overhead_vs_direct_percent": 92.78770289193413
+    },
+    {
+      "scenario": "edge-no-crs",
+      "runs": 3,
+      "median_requests_per_second": 9302,
+      "median_p50_ms": 10.1855,
+      "median_p95_ms": 13.1824,
+      "median_p99_ms": 21.9921,
+      "median_mean_ms": 10.743433,
+      "median_peak_memory_bytes": 58019840,
+      "throughput_overhead_vs_direct_percent": 91.4808970426752,
+      "throughput_overhead_vs_bare_percent": -18.119134995111168,
+      "added_p50_ms_vs_bare": 9.0884,
+      "added_p99_ms_vs_bare": -10.3594,
+      "latency_overhead_p50_vs_bare_percent": 828.402151125695,
+      "latency_overhead_p99_vs_bare_percent": -32.021390043738315
+    },
+    {
+      "scenario": "edge-crs-pl1",
+      "runs": 3,
+      "median_requests_per_second": 5030,
+      "median_p50_ms": 15.2912,
+      "median_p95_ms": 43.6657,
+      "median_p99_ms": 65.3276,
+      "median_mean_ms": 19.847801,
+      "median_peak_memory_bytes": 270835712,
+      "throughput_overhead_vs_direct_percent": 95.39334682053926,
+      "throughput_overhead_vs_bare_percent": 36.12779520260061,
+      "added_p50_ms_vs_bare": 14.1941,
+      "added_p99_ms_vs_bare": 32.9761,
+      "latency_overhead_p50_vs_bare_percent": 1293.7836113389847,
+      "latency_overhead_p99_vs_bare_percent": 101.93066782065746
+    }
+  ]
+}
