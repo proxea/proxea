@@ -11,10 +11,30 @@ una columna — idempotente, corre en cada arranque de DB.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+
+
+def score_key_for(ip: str | None) -> str | None:
+    """Entidad de scoring visible para un evento: /64 en IPv6 real.
+
+    IPv4 devuelve None (la granularidad sigue siendo la propia IP); una
+    v4-mapped se muestra como su IPv4 canonical. Entradas inválidas no
+    inventan clave."""
+    if not ip:
+        return None
+    try:
+        addr = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        return None
+    if isinstance(addr, ipaddress.IPv4Address):
+        return None
+    if addr.ipv4_mapped:
+        return str(addr.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{addr}/64", strict=False))
 
 
 def token_hash(token: str) -> str:
@@ -61,6 +81,7 @@ CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id TEXT NOT NULL,
     ip TEXT,
+    score_key TEXT,
     method TEXT,
     path TEXT,
     ua TEXT,
@@ -292,7 +313,7 @@ class DB:
             c.execute("ALTER TABLE rules ADD COLUMN sample_pct INTEGER NOT NULL DEFAULT 100")
 
         ev_cols = cols("events")
-        for col in ("ua", "country", "asn"):
+        for col in ("ua", "country", "asn", "score_key"):
             if col not in ev_cols:
                 c.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
 
@@ -344,13 +365,17 @@ class DB:
 
     def record_event(self, tenant: str, ev: dict):
         reason = ev.get("reason") or ""
+        score_key = ev.get("score_key") or score_key_for(ev.get("ip"))
+        if score_key:
+            score_key = score_key[:80]
         with self.connect() as c:
             c.execute(
-                "INSERT INTO events(tenant_id,ip,method,path,ua,country,asn,"
-                "decision,reason,score,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO events(tenant_id,ip,score_key,method,path,ua,country,asn,"
+                "decision,reason,score,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     tenant,
                     ev.get("ip"),
+                    score_key,
                     ev.get("method"),
                     (ev.get("path") or "")[:300],
                     (ev.get("ua") or "")[:300],

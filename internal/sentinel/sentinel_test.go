@@ -246,3 +246,113 @@ func TestBanStreakSeededFromWarm(t *testing.T) {
 		t.Fatalf("sin historial debió ser TTL base: %v", got)
 	}
 }
+
+func TestScoreKeyNormalization(t *testing.T) {
+	cases := map[string]string{
+		"203.0.113.7":        "203.0.113.7",
+		"2001:db8:aaaa:bbbb:1111:2222:3333:4444": "2001:db8:aaaa:bbbb::/64",
+		"2001:db8:aaaa:bbbb:ffff::1":             "2001:db8:aaaa:bbbb::/64",
+		"2001:db8:aaaa:bbbc::1":                  "2001:db8:aaaa:bbbc::/64",
+		"2001:db8:aaaa:bbbb::/64":                "2001:db8:aaaa:bbbb::/64",
+		"::ffff:203.0.113.7":  "203.0.113.7",
+		"::ffff:cb00:7107":    "203.0.113.7",
+		"no-es-ip":            "no-es-ip",
+	}
+	for in, want := range cases {
+		if got := ScoreKey(in); got != want {
+			t.Fatalf("ScoreKey(%q)=%q, esperaba %q", in, got, want)
+		}
+	}
+}
+
+// TestIPv6RotationSharesScore: rotar el interface identifier dentro de
+// una /64 no resetea el score; otra /64 arranca independiente.
+func TestIPv6RotationSharesScore(t *testing.T) {
+	s := testSentinel(nil)
+	s.AddScore("2001:db8:aaaa:bbbb::1", 40)
+	if got := s.Score("2001:db8:aaaa:bbbb::ffff"); got != 40 {
+		t.Fatalf("otra dirección del mismo /64 no comparte score: %.1f", got)
+	}
+	key := "2001:db8:aaaa:bbbb::/64"
+	if len(s.ips) != 1 || s.ips[key] == nil {
+		t.Fatalf("estado no quedó agregado en %s: %+v", key, s.ips)
+	}
+	s.AddScore("2001:db8:aaaa:bbbc::1", 10)
+	if got := s.Score("2001:db8:aaaa:bbbb::2"); got != 40 {
+		t.Fatalf("otra /64 contaminó el score original: %.1f", got)
+	}
+	if got := s.Score("2001:db8:aaaa:bbbc::2"); got != 10 {
+		t.Fatalf("la segunda /64 no es independiente: %.1f", got)
+	}
+}
+
+// TestIPv6BanCoversRotating64: el ban se reporta por /64 y cualquier
+// address rotation dentro de ella cae en ban_active; una /64 vecina no.
+func TestIPv6BanCoversRotating64(t *testing.T) {
+	var banned []string
+	s := testSentinel(func(ip string, _ time.Time, _ float64, _ string) {
+		banned = append(banned, ip)
+	})
+	s.RecordEvent("2001:db8:aaaa:bbbb::1", "canary")
+	want := "2001:db8:aaaa:bbbb::/64"
+	if len(banned) != 1 || banned[0] != want {
+		t.Fatalf("ban v6 no salió por /64: %v", banned)
+	}
+	v := s.Analyze(okReq("2001:db8:aaaa:bbbb::2"))
+	if v.Action != ActionTarpit || v.Reason != "ban_active" {
+		t.Fatalf("rotation dentro del /64 evadió el ban: %+v", v)
+	}
+	v = s.Analyze(okReq("2001:db8:aaaa:bbbc::2"))
+	if v.Reason == "ban_active" {
+		t.Fatalf("ban de una /64 alcanzó otra /64: %+v", v)
+	}
+}
+
+// TestIPv4ScoringUnaffected: v4 sigue por dirección individual.
+func TestIPv4ScoringUnaffected(t *testing.T) {
+	var banned []string
+	s := testSentinel(func(ip string, _ time.Time, _ float64, _ string) {
+		banned = append(banned, ip)
+	})
+	s.RecordEvent("192.0.2.10", "canary")
+	if len(banned) != 1 || banned[0] != "192.0.2.10" {
+		t.Fatalf("ban v4 no quedó individual: %v", banned)
+	}
+	if v := s.Analyze(okReq("192.0.2.10")); v.Reason != "ban_active" {
+		t.Fatalf("la IP baneada no quedó activa: %+v", v)
+	}
+	if v := s.Analyze(okReq("192.0.2.11")); v.Reason == "ban_active" {
+		t.Fatalf("vecino v4 heredó un ban individual: %+v", v)
+	}
+}
+
+// TestIPv4MappedScoring: ::ffff:a.b.c.d comparte identidad con la v4
+// canonical — jamás se colapsa en un /64 v6 artificial.
+func TestIPv4MappedScoring(t *testing.T) {
+	var banned []string
+	s := testSentinel(func(ip string, _ time.Time, _ float64, _ string) {
+		banned = append(banned, ip)
+	})
+	s.RecordEvent("::ffff:192.0.2.10", "canary")
+	if len(banned) != 1 || banned[0] != "192.0.2.10" {
+		t.Fatalf("v4-mapped no baneó como v4 canonical: %v", banned)
+	}
+	if v := s.Analyze(okReq("192.0.2.10")); v.Reason != "ban_active" {
+		t.Fatalf("v4 canonical no comparte el ban mapped: %+v", v)
+	}
+	if v := s.Analyze(okReq("::ffff:192.0.2.11")); v.Reason == "ban_active" {
+		t.Fatalf("otra v4 mapped heredó el ban: %+v", v)
+	}
+}
+
+func TestIPv6SeedScoreNormalized(t *testing.T) {
+	s := testSentinel(nil)
+	s.SeedScore("2001:db8:aaaa:bbbb::1", 50)
+	if got := s.Score("2001:db8:aaaa:bbbb::99"); got != 50 {
+		t.Fatalf("seed por host no cubrió la /64: %.1f", got)
+	}
+	s.SeedScore("2001:db8:aaaa:bbbb::/64", 70)
+	if got := s.Score("2001:db8:aaaa:bbbb::99"); got != 70 {
+		t.Fatalf("seed ya normalizada no subió la /64: %.1f", got)
+	}
+}

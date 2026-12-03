@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/proxea/proxea/internal/sentinel"
 	"github.com/proxea/proxea/internal/telemetry"
 )
 
@@ -287,7 +288,7 @@ func (c *countReader) Close() error { return c.rc.Close() }
 // Solo corre en requests que llegaron al upstream (los denegados
 // antes nunca pasan por aquí). Nunca bloquea ni decide — solo score.
 func (e *Edge) postUpstream(r *http.Request, ev *telemetry.Event) {
-	ip := ev.IP
+	key := sentinel.ScoreKey(ev.IP)
 	st := ev.Upstream
 	now := time.Now()
 
@@ -297,8 +298,8 @@ func (e *Edge) postUpstream(r *http.Request, ev *telemetry.Event) {
 	// pasa a ser el detector: es la señal nueva del request (ya era
 	// "allow" con su reason de Analyze).
 	if st == http.StatusNotFound && e.enumBurst > 0 {
-		if n := e.enumWin.add(ip, now, e.enumWindow); n%e.enumBurst == 0 {
-			e.sent.RecordEvent(ip, "enum404")
+		if n := e.enumWin.add(key, now, e.enumWindow); n%e.enumBurst == 0 {
+			e.sent.RecordEvent(key, "enum404")
 			e.metrics.Detect("enum404")
 			ev.Reason = "enum404"
 		}
@@ -309,9 +310,9 @@ func (e *Edge) postUpstream(r *http.Request, ev *telemetry.Event) {
 	// legítimo reintentando no debe escalar). Solo POST cuenta.
 	if e.authBurst > 0 && r.Method == http.MethodPost && e.authPathHit(r.URL.Path) {
 		if st >= http.StatusOK && st < http.StatusBadRequest {
-			e.authWin.reset(ip)
-		} else if n := e.authWin.add(ip, now, e.authWindow); n%e.authBurst == 0 {
-			e.sent.RecordEvent(ip, "credstuff")
+			e.authWin.reset(key)
+		} else if n := e.authWin.add(key, now, e.authWindow); n%e.authBurst == 0 {
+			e.sent.RecordEvent(key, "credstuff")
 			e.metrics.Detect("credstuff")
 			ev.Reason = "credstuff"
 		}

@@ -5,7 +5,7 @@ The honest list. Every security product has them — the difference is whether t
 ## Platform
 
 - **Linux-oriented.** Layer-4 bans require nftables. The edge compiles and runs elsewhere, but the L4 enforcement, systemd units and install script target Debian/Ubuntu.
-- **IPv4/IPv6 ban asymmetry.** nftables supports both banned4/banned6 sets, but behavioral detection quality depends on per-IP tracking, and IPv6 attackers rotate within /64s more easily. Prefix-based IPv6 escalation is on the roadmap.
+- **IPv6 rotation vs rate limiting.** Sentinel scoring, behavioral windows and L4 bans aggregate IPv6 per `/64`, but request-rate buckets remain per address, so full-prefix rotation can still dilute rate-limit pressure. Prefix-aware rate limiting is roadmap work.
 
 ## Fingerprinting
 

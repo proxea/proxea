@@ -37,7 +37,8 @@ type Event struct {
 	ASN      string    `json:"asn,omitempty"`
 	FastHit  string    `json:"fast_hit,omitempty"`
 	Score    float64   `json:"score,omitempty"`
-	Decision string    `json:"decision"` // allow|deny|tarpit|rate|preflight
+	ScoreKey string    `json:"score_key,omitempty"` // entidad de scoring (/64 en IPv6) si difiere de ip
+	Decision string    `json:"decision"`            // allow|deny|tarpit|rate|preflight
 	Reason   string    `json:"reason"`
 	Latency  float64   `json:"latency_ms,omitempty"`
 	Upstream int       `json:"upstream_status,omitempty"`

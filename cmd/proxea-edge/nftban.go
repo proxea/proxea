@@ -1,16 +1,18 @@
 // Bans L4 reales en nftables (v1.4, opt-in con nft_bans: true).
-// Cuando el Sentinel banea una IP, además del deny L7 se mete la IP al
-// set nftables con timeout — el paquete muere en el kernel antes de
-// tocar el edge. Es una capa NUEVA separada del fw.Nft legacy
-// (nft_set/nft_dry_run): tabla/set propios y failsafe duro.
+// Cuando el Sentinel banea una entidad, además del deny L7 se mete el
+// elemento al set nftables con timeout — v4 individual, v6 como la /64
+// contenedora — y el paquete muere en el kernel antes de tocar el edge.
+// Es una capa NUEVA separada del fw.Nft legacy (nft_set/nft_dry_run):
+// tabla/set propios y failsafe duro.
 //
-// FAILSAFE DURO: jamás se ejecuta nft para una IP que esté en la
-// allowlist dinámica del control, en allow_cidrs estático del yaml,
-// que sea loopback/unspecified, o que sea una IP del propio edge —
-// el chequeo corre ANTES de spawnear el exec. La familia decide el
-// set: v4 → nft_ban_set (banned4/ipv4_addr), v6 → nft_ban_set6
-// (banned6/ipv6_addr). Los sets los crea ops en el server: si el set
-// no existe, el exec de nft falla y solo queda log (nunca crash).
+// FAILSAFE DURO: jamás se ejecuta nft para una entidad que toque la
+// allowlist dinámica del control, allow_cidrs estático del yaml,
+// loopback/unspecified o una IP del propio edge — el chequeo corre
+// ANTES de spawnear el exec y en v6 es por solape con la /64 completa.
+// La familia decide el set: v4 → nft_ban_set (banned4/ipv4_addr),
+// v6 → nft_ban_set6 (banned6/ipv6_addr, con flags timeout+interval).
+// Los sets los crea ops en el server: si el set no existe o banned6
+// no tiene interval, el exec de nft falla y solo queda log (nunca crash).
 // El exec corre async con timeout duro de 2s y sus errores son solo
 // log: nft roto o colgado jamás frena el request path ni el onBan
 // del sentinel (que corre bajo su mutex).
@@ -21,12 +23,14 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/proxea/proxea/internal/config"
 	"github.com/proxea/proxea/internal/proxy"
+	"github.com/proxea/proxea/internal/sentinel"
 )
 
 // runNFT es el exec real de nft, inyectable en tests. Timeout duro 2s:
@@ -85,9 +89,76 @@ func localIPs() map[string]bool {
 	return out
 }
 
-func inNets(p net.IP, nets []*net.IPNet) bool {
+// parseBanAddr acepta la forma individual o la clave CIDR del sentinel
+// y devuelve la dirección base canonicalizada. v4-mapped cuenta como v4.
+func parseBanAddr(raw string) (netip.Addr, bool) {
+	s := strings.TrimSpace(raw)
+	if p, err := netip.ParsePrefix(s); err == nil {
+		a := p.Addr().Unmap().WithZone("")
+		if a.Is4() && !p.IsSingleIP() {
+			return netip.Addr{}, false // v4 no tiene entidad de scoring por rango
+		}
+		return a, true
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return a.Unmap().WithZone(""), true
+}
+
+// addr6 lleva v4 a su forma mapped para comparar rangos en un solo
+// espacio de direcciones; prefix6 hace lo mismo con CIDRs.
+func addr6(a netip.Addr) netip.Addr {
+	if a.Is4() {
+		return netip.AddrFrom16(a.As16())
+	}
+	return a.WithZone("")
+}
+
+func prefix6(p netip.Prefix) netip.Prefix {
+	if !p.IsValid() {
+		return p
+	}
+	if p.Addr().Is4() {
+		return netip.PrefixFrom(addr6(p.Addr()), p.Bits()+96).Masked()
+	}
+	return p.Masked()
+}
+
+func banPrefix(a netip.Addr) netip.Prefix {
+	if a.Is4() {
+		return netip.PrefixFrom(a, 32)
+	}
+	return netip.PrefixFrom(a, 64).Masked()
+}
+
+// overlapsNets: true si el target toca cualquier CIDR protegido. Un
+// error de conversión cuenta como overlap — ante la duda no se banea.
+func overlapsNets(target netip.Prefix, nets []*net.IPNet) bool {
+	t6 := prefix6(target)
 	for _, n := range nets {
-		if n != nil && n.Contains(p) {
+		if n == nil {
+			continue
+		}
+		p, err := netip.ParsePrefix(n.String())
+		if err != nil || !p.IsValid() {
+			return true
+		}
+		if t6.Overlaps(prefix6(p)) {
+			return true
+		}
+	}
+	return false
+}
+
+func overlapsOwn(target netip.Prefix, own map[string]bool) bool {
+	t6 := prefix6(target)
+	for raw, yes := range own {
+		if !yes {
+			continue
+		}
+		if a, ok := parseBanAddr(raw); ok && t6.Contains(addr6(a)) {
 			return true
 		}
 	}
@@ -95,33 +166,34 @@ func inNets(p net.IP, nets []*net.IPNet) bool {
 }
 
 // setFor es el FAILSAFE: devuelve el set destino según la familia de
-// la IP (v4 → n.set, v6 → n.set6) + la IP normalizada, solo si es
-// baneable. Cualquier duda → ok=false (nunca banear de más en L4: un
-// L4 mal puesto corta el tráfico antes del edge y no hay deny
-// elegante). Mismas protecciones para ambas familias.
-func (n *nftBans) setFor(ip string) (set string, pip net.IP, ok bool) {
-	p := net.ParseIP(strings.TrimSpace(ip))
-	if p == nil || p.IsLoopback() || p.IsUnspecified() {
-		return "", nil, false
+// la IP (v4 → n.set, v6 → n.set6) + el elemento normalizado, solo si es
+// baneable. v4 queda por dirección; v6 entra como la /64 contenedora.
+// Cualquier duda → ok=false (nunca banear de más en L4: un L4 mal puesto
+// corta el tráfico antes del edge y no hay deny elegante).
+func (n *nftBans) setFor(ip string) (set string, target string, ok bool) {
+	a, valid := parseBanAddr(sentinel.ScoreKey(ip))
+	if !valid || a.IsLoopback() || a.IsUnspecified() {
+		return "", "", false
 	}
-	if n.own[p.String()] {
-		return "", nil, false // la propia IP del edge jamás
+	prefix := banPrefix(a)
+	if overlapsOwn(prefix, n.own) {
+		return "", "", false // la propia IP del edge jamás
 	}
-	if n.allow != nil && inNets(p, n.allow.List()) {
-		return "", nil, false // allowlist dinámica del control jamás
+	if n.allow != nil && overlapsNets(prefix, n.allow.List()) {
+		return "", "", false // allowlist dinámica del control jamás
 	}
-	if inNets(p, n.allowCIDR) {
-		return "", nil, false // allow_cidrs estático jamás
+	if overlapsNets(prefix, n.allowCIDR) {
+		return "", "", false // allow_cidrs estático jamás
 	}
-	if p.To4() != nil {
-		set = n.set // v4 (incluye ::ffff:v4 mapeada) → banned4
+	if a.Is4() {
+		set, target = n.set, a.String() // v4 (incluye ::ffff:v4 mapeada) → banned4
 	} else {
-		set = n.set6 // v6 real → banned6
+		set, target = n.set6, prefix.String() // v6 real → /64 en banned6
 	}
 	if set == "" {
-		return "", nil, false // familia sin set configurado → fuera
+		return "", "", false // familia sin set configurado → fuera
 	}
-	return set, p, true
+	return set, target, true
 }
 
 // safe es el FAILSAFE: true solo si la IP puede ir a algún set nft.
@@ -139,7 +211,7 @@ func (n *nftBans) ban(ip string) {
 	if n == nil {
 		return
 	}
-	set, pip, ok := n.setFor(ip)
+	set, target, ok := n.setFor(ip)
 	if !ok {
 		return
 	}
@@ -148,14 +220,13 @@ func (n *nftBans) ban(ip string) {
 		ttl = 1
 	}
 	table := n.table
-	norm := pip.String() // forma canónica: ::ffff:8.8.4.4 → 8.8.4.4 (banned4)
 	go func() {
 		// nft add element inet proxea-fw banned4 { 1.2.3.4 timeout 3600s }
-		// nft add element inet proxea-fw banned6 { 2001:db8::1 timeout 3600s }
+		// nft add element inet proxea-fw banned6 { 2001:db8::/64 timeout 3600s }
 		cmd := fmt.Sprintf("add element %s %s { %s timeout %ds }",
-			table, set, norm, ttl)
+			table, set, target, ttl)
 		if out, err := runNFT(strings.Fields(cmd)...); err != nil {
-			log.Printf("nft ban %s: %v: %s", norm, err, out)
+			log.Printf("nft ban %s: %v: %s", target, err, out)
 		}
 	}()
 }

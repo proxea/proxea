@@ -611,6 +611,9 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = inMeter
 	}
 	ev := telemetry.Event{TS: start, IP: ip, Method: r.Method, Path: r.URL.RequestURI(), UA: r.UserAgent()}
+	if sk := sentinel.ScoreKey(ip); sk != ip {
+		ev.ScoreKey = sk
+	}
 	defer func() {
 		ev.Latency = float64(time.Since(start).Microseconds()) / 1000.0
 		e.metrics.Observe(ev.Decision, ev.Vhost, ev.Latency)
@@ -721,7 +724,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 0.7 botshape: UA de browser sin headers de browser (una vez por
 	// ip+ua cada 300s — no inflar el score repitiendo la señal).
 	if e.botOn && botShapeSuspect(r) &&
-		e.botSeen.mark(ip+" "+r.UserAgent(), start) {
+		e.botSeen.mark(sentinel.ScoreKey(ip)+" "+r.UserAgent(), start) {
 		e.sent.RecordEvent(ip, "botshape")
 		e.metrics.Detect("botshape")
 	}

@@ -3,6 +3,7 @@ package proxy
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -92,7 +93,11 @@ func mkEdge(t *testing.T, backend http.HandlerFunc, cfg *Config, sink *eventSink
 // reqIP dispara un request desde una IP concreta con headers extra.
 func reqIP(e *Edge, ip, method, target, ua string, hdr map[string]string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, target, nil)
-	r.RemoteAddr = ip + ":1234"
+	if strings.Contains(ip, ":") {
+		r.RemoteAddr = "[" + ip + "]:1234"
+	} else {
+		r.RemoteAddr = ip + ":1234"
+	}
 	if ua != "" {
 		r.Header.Set("User-Agent", ua)
 	}
@@ -134,6 +139,113 @@ func TestEnum404Burst(t *testing.T) {
 	// y el evento sumó score de firma (+40)
 	if sc := e.sent.Score("10.1.1.1"); sc < 40 {
 		t.Fatalf("enum404 no sumó score: %.1f", sc)
+	}
+}
+
+// TestIPv6EventKeepsAddressAndScoreKey: el evento conserva la address
+// individual y expone aparte la /64 usada para scoring — el control ve
+// la rotación sin esconderla.
+func TestIPv6EventKeepsAddressAndScoreKey(t *testing.T) {
+	sink := &eventSink{}
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}, &Config{}, sink)
+	ip := "2001:db8:aaaa:bbbb::9"
+	w := reqIP(e, ip, "GET", "http://edge/", "Mozilla/5.0", nil)
+	if w.Code != 200 {
+		t.Fatalf("request v6 limpio debió 200: %d", w.Code)
+	}
+	if len(sink.evs) != 1 {
+		t.Fatalf("evento no reportado: %+v", sink.evs)
+	}
+	ev := sink.evs[0]
+	if ev.IP != ip || ev.ScoreKey != "2001:db8:aaaa:bbbb::/64" {
+		t.Fatalf("evento v6 sin ip+score_key esperados: %+v", ev)
+	}
+
+	w = reqIP(e, "10.9.9.9", "GET", "http://edge/", "Mozilla/5.0", nil)
+	if w.Code != 200 {
+		t.Fatalf("request v4 limpio debió 200: %d", w.Code)
+	}
+	ev = sink.evs[len(sink.evs)-1]
+	if ev.ScoreKey != "" {
+		t.Fatalf("v4 no debe llevar score_key redundante: %+v", ev)
+	}
+}
+
+// TestEnum404IPv6RotationSharesBurst: las ventanas que alimentan score
+// también agregan por /64 — rotar la address no reinicia enum404.
+func TestEnum404IPv6RotationSharesBurst(t *testing.T) {
+	sink := &eventSink{}
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}, &Config{Enum404Burst: 2, Enum404WindowS: 60}, sink)
+
+	reqIP(e, "2001:db8:aaaa:bbbb::1", "GET", "http://edge/a", "Mozilla/5.0", nil)
+	if sink.hasReason("enum404") {
+		t.Fatal("enum404 disparó antes del burst agregado")
+	}
+	reqIP(e, "2001:db8:aaaa:bbbb::2", "GET", "http://edge/b", "Mozilla/5.0", nil)
+	if !sink.hasReason("enum404") {
+		t.Fatalf("rotar dentro del /64 reinició enum404: %v", sink.reasons())
+	}
+	if sc := e.sent.Score("2001:db8:aaaa:bbbb::3"); sc < 40 {
+		t.Fatalf("enum404 no sumó al score compartido del /64: %.1f", sc)
+	}
+}
+
+// TestBotshapeIPv6DedupBy64: el dedup ip+ua usa la entidad de scoring;
+// la misma UA rotando dentro de una /64 no re-infla el score, pero otra
+// /64 sí cuenta como cliente distinto.
+func TestBotshapeIPv6DedupBy64(t *testing.T) {
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}, &Config{Botshape: true}, nil)
+	chromeUA := "Mozilla/5.0 Chrome/120.0 Safari/537.36"
+	reqIP(e, "2001:db8:aaaa:bbbb::1", "GET", "http://edge/api/x", chromeUA, nil)
+	reqIP(e, "2001:db8:aaaa:bbbb::2", "GET", "http://edge/api/y", chromeUA, nil)
+	if len(e.botSeen.seen) != 1 {
+		t.Fatalf("rotation dentro del /64 rompió dedup: %v", e.botSeen.seen)
+	}
+	for key := range e.botSeen.seen {
+		if !strings.HasPrefix(key, "2001:db8:aaaa:bbbb::/64 ") {
+			t.Fatalf("dedup no usa la clave /64: %q", key)
+		}
+	}
+	reqIP(e, "2001:db8:aaaa:bbbc::1", "GET", "http://edge/api/z", chromeUA, nil)
+	if len(e.botSeen.seen) != 2 {
+		t.Fatalf("otra /64 no es independiente en dedup: %v", e.botSeen.seen)
+	}
+}
+
+// TestDynamicAllowlistIPv6WinsOverScoring: una /64 allowlisteada salta
+// honeypot+score completo; la /64 vecina sigue el pipeline normal.
+func TestDynamicAllowlistIPv6WinsOverScoring(t *testing.T) {
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}, &Config{Honeypots: []string{"/wp-admin"}}, nil)
+	_, n, err := net.ParseCIDR("2001:db8:aaaa:bbbb::/64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.dynAllow.Set([]*net.IPNet{n})
+
+	allowedIP := "2001:db8:aaaa:bbbb::1"
+	w := reqIP(e, allowedIP, "GET", "http://edge/wp-admin/options.php", "scan/1.0", nil)
+	if w.Code != 200 {
+		t.Fatalf("allowlisted /64 no ganó al honeypot/scoring: %d", w.Code)
+	}
+	if sc := e.sent.Score(allowedIP); sc != 0 {
+		t.Fatalf("allowlisted /64 acumuló score: %.1f", sc)
+	}
+
+	otherIP := "2001:db8:aaaa:bbbc::1"
+	w = reqIP(e, otherIP, "GET", "http://edge/wp-admin/options.php", "scan/1.0", nil)
+	if w.Code != 403 {
+		t.Fatalf("/64 fuera de allowlist debió seguir denegada: %d", w.Code)
+	}
+	if sc := e.sent.Score(otherIP); sc == 0 {
+		t.Fatal("/64 fuera de allowlist no acumuló score")
 	}
 }
 

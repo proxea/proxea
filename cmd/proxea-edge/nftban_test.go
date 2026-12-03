@@ -95,11 +95,11 @@ func TestNftBanIPv6(t *testing.T) {
 		table: "inet proxea-fw", set: "banned4", set6: "banned6",
 		ttl: 3600, allow: &proxy.CIDRs{}, own: map[string]bool{},
 	}
-	// v6 limpia → set banned6 con el comando exacto del spec
+	// v6 limpia → set banned6 con la /64 contenedora, no la address individual
 	nb.ban("2001:db8::5")
 	select {
 	case c := <-calls:
-		want := "add element inet proxea-fw banned6 { 2001:db8::5 timeout 3600s }"
+		want := "add element inet proxea-fw banned6 { 2001:db8::/64 timeout 3600s }"
 		if c != want {
 			t.Fatalf("comando nft v6 mal:\n got %q\nwant %q", c, want)
 		}
@@ -107,11 +107,24 @@ func TestNftBanIPv6(t *testing.T) {
 		t.Fatal("nft no se ejecutó para IPv6 limpia")
 	}
 
-	// v6 protegidas: allowlist dinámica v6, IP propia v6 y loopback ::1
+	// la clave ya normalizada que manda el sentinel produce el mismo elemento
+	nb.ban("2001:db8::/64")
+	select {
+	case c := <-calls:
+		want := "add element inet proxea-fw banned6 { 2001:db8::/64 timeout 3600s }"
+		if c != want {
+			t.Fatalf("clave /64 no produjo el elemento esperado:\n got %q\nwant %q", c, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("nft no se ejecutó para clave /64")
+	}
+
+	// v6 protegidas: allowlist dinámica v6, IP propia dentro de la /64
+	// objetivo (aunque el trigger sea otra address) y loopback ::1.
 	_, dyn6, _ := net.ParseCIDR("2001:db8::/32")
 	nb.allow.Set([]*net.IPNet{dyn6})
 	nb.own["fd00::9"] = true
-	for _, ip := range []string{"2001:db8::6", "fd00::9", "::1"} {
+	for _, ip := range []string{"2001:db8::6", "fd00::10", "::1"} {
 		nb.ban(ip)
 	}
 	select {
@@ -134,6 +147,65 @@ func TestNftBanIPv6(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("nft no corrió para v4-mapped")
+	}
+}
+
+// TestNftBanIPv6AllowlistOverlap: como el elemento nft es un rango,
+// cualquier allowlist que TOCA ese rango lo veta — exacta /64, contenedora
+// o incluso una /128 interna (banear el rango también cortaría esa IP).
+// Una /64 vecina no solapa y el ban sí sale.
+func TestNftBanIPv6AllowlistOverlap(t *testing.T) {
+	calls := make(chan string, 8)
+	old := runNFT
+	runNFT = func(args ...string) ([]byte, error) {
+		calls <- strings.Join(args, " ")
+		return nil, nil
+	}
+	defer func() { runNFT = old }()
+
+	nb := &nftBans{
+		table: "inet proxea-fw", set: "banned4", set6: "banned6",
+		ttl: 3600, allow: &proxy.CIDRs{}, own: map[string]bool{},
+	}
+	target := "2001:db8:aaaa:bbbb::9"
+	protected := []string{
+		"2001:db8:aaaa:bbbb::/64",  // exactamente el rango objetivo
+		"2001:db8:aaaa::/48",       // contenedora
+		"2001:db8:aaaa:bbbb::5/128", // una sola IP dentro del rango
+	}
+	for _, cidr := range protected {
+		_, n, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nb.allow.Set([]*net.IPNet{n})
+		nb.ban(target)
+	}
+	// allow_cidrs estático comparte el mismo failsafe de solape
+	nb.allow.Set(nil)
+	_, staticNet, _ := net.ParseCIDR("2001:db8:aaaa:bbbb::5/128")
+	nb.allowCIDR = []*net.IPNet{staticNet}
+	nb.ban(target)
+
+	select {
+	case c := <-calls:
+		t.Fatalf("nft corrió con allowlist solapando el /64: %s", c)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// vecina no solapante: no protege, el elemento /64 sí se instala
+	nb.allowCIDR = nil
+	_, adjacent, _ := net.ParseCIDR("2001:db8:aaaa:bbbc::/64")
+	nb.allow.Set([]*net.IPNet{adjacent})
+	nb.ban(target)
+	select {
+	case c := <-calls:
+		want := "add element inet proxea-fw banned6 { 2001:db8:aaaa:bbbb::/64 timeout 3600s }"
+		if c != want {
+			t.Fatalf("comando con allowlist vecina mal:\n got %q\nwant %q", c, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("allowlist vecina bloqueó un /64 no solapado")
 	}
 }
 

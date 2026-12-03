@@ -459,6 +459,29 @@ def test_alerts_config_and_ban_storm(monkeypatch):
     assert not any(p["tenant"] == "tal2" for p in sent)
 
 
+def test_event_score_key_ipv6_visible():
+    r = client.post("/v1/tenants", params={"id": "tv6", "name": "V6"}, headers=ADMIN)
+    edge = {"Authorization": f"Bearer {r.json()['edge_token']}"}
+    cases = [
+        ("2001:db8:aaaa:bbbb::9", "2001:db8:aaaa:bbbb::/64"),
+        ("::ffff:203.0.113.9", "203.0.113.9"),
+        ("203.0.113.10", None),
+    ]
+    for ip, _want in cases:
+        client.post("/v1/events", params={"tenant": "tv6"},
+                    json={"ip": ip, "method": "GET", "path": "/v6",
+                          "decision": "allow", "reason": "test", "score": 1},
+                    headers=edge)
+
+    events = client.get("/v1/events", params={"tenant": "tv6"},
+                        headers=ADMIN).json()["events"]
+    for ip, want in cases:
+        row = next(e for e in events if e["ip"] == ip)
+        assert row["score_key"] == want
+        # la address individual sigue visible; la clave no la reemplaza
+        assert row["ip"] == ip
+
+
 def test_events_stream_sse():
     r = client.post("/v1/tenants", params={"id": "tss", "name": "SS"}, headers=ADMIN)
     edge = {"Authorization": f"Bearer {r.json()['edge_token']}"}

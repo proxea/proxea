@@ -5,8 +5,10 @@ package sentinel
 
 import (
 	"fmt"
+	"net/netip"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,6 +23,38 @@ const (
 	ActionDeny   = "deny"
 	ActionTarpit = "tarpit"
 )
+
+// ScoreKey es la entidad de scoring de una fuente: v4 conserva la
+// dirección individual; v6 colapsa a la /64 contenedora. Las v4-mapped
+// (::ffff:a.b.c.d) se tratan como v4. Entradas no parseables quedan igual.
+func ScoreKey(ip string) string {
+	s := strings.TrimSpace(ip)
+	if p, err := netip.ParsePrefix(s); err == nil {
+		a := p.Addr().Unmap().WithZone("")
+		if a.Is4() {
+			if p.IsSingleIP() {
+				return a.String()
+			}
+			return s
+		}
+		if a.Is6() {
+			return netip.PrefixFrom(a, 64).Masked().String()
+		}
+		return s
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return s
+	}
+	a = a.Unmap().WithZone("")
+	if a.Is4() {
+		return a.String()
+	}
+	if a.Is6() {
+		return netip.PrefixFrom(a, 64).Masked().String()
+	}
+	return s
+}
 
 // Verdict es la decisión del sentinel para un request.
 type Verdict struct {
@@ -63,7 +97,7 @@ type topEntry struct {
 	Score float64 `json:"score"`
 }
 
-// Sentinel mantiene estado por IP.
+// Sentinel mantiene estado por entidad de scoring (IP v4 o /64 v6).
 type Sentinel struct {
 	mu       sync.Mutex
 	ips      map[string]*ipState
@@ -88,10 +122,11 @@ func New(th Thresholds, onBan func(ip string, until time.Time, score float64, re
 func (s *Sentinel) AddScore(ip string, points float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := s.ips[ip]
+	key := ScoreKey(ip)
+	st := s.ips[key]
 	if st == nil {
 		st = &ipState{}
-		s.ips[ip] = st
+		s.ips[key] = st
 	}
 	st.score = min100(st.score + points)
 }
@@ -108,10 +143,11 @@ func (s *Sentinel) SeedScore(ip string, score float64) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := s.ips[ip]
+	key := ScoreKey(ip)
+	st := s.ips[key]
 	if st == nil {
 		st = &ipState{}
-		s.ips[ip] = st
+		s.ips[key] = st
 	}
 	if st.score < score {
 		st.score = min100(score)
@@ -126,7 +162,7 @@ func (s *Sentinel) SeedScore(ip string, score float64) {
 func (s *Sentinel) HalveScore(ip string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if st := s.ips[ip]; st != nil {
+	if st := s.ips[ScoreKey(ip)]; st != nil {
 		st.score /= 2
 	}
 }
@@ -186,10 +222,11 @@ var eventPoints = map[string]float64{
 func (s *Sentinel) RecordEvent(ip, kind string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := s.ips[ip]
+	key := ScoreKey(ip)
+	st := s.ips[key]
 	if st == nil {
 		st = &ipState{}
-		s.ips[ip] = st
+		s.ips[key] = st
 	}
 	pts, ok := eventPoints[kind]
 	if !ok {
@@ -201,7 +238,7 @@ func (s *Sentinel) RecordEvent(ip, kind string) {
 		st.banUntil = now.Add(time.Duration(s.banSecondsLocked(st)) * time.Second)
 		st.banStreak++
 		if s.onBan != nil {
-			s.onBan(ip, st.banUntil, st.score, streakReason("event:"+kind, st.banStreak))
+			s.onBan(key, st.banUntil, st.score, streakReason("event:"+kind, st.banStreak))
 		}
 	}
 }
@@ -210,7 +247,7 @@ func (s *Sentinel) RecordEvent(ip, kind string) {
 func (s *Sentinel) Score(ip string) float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if st := s.ips[ip]; st != nil {
+	if st := s.ips[ScoreKey(ip)]; st != nil {
 		return st.score
 	}
 	return 0
@@ -321,10 +358,11 @@ func (s *Sentinel) Analyze(rc ReqCtx) Verdict {
 	now := s.now()
 	s.touchGlobalLocked(now)
 
-	st := s.ips[rc.IP]
+	key := ScoreKey(rc.IP)
+	st := s.ips[key]
 	if st == nil {
 		st = &ipState{}
-		s.ips[rc.IP] = st
+		s.ips[key] = st
 	}
 	if st.banUntil.After(now) {
 		return Verdict{ActionTarpit, st.score, "ban_active", st.banUntil}
@@ -335,7 +373,7 @@ func (s *Sentinel) Analyze(rc ReqCtx) Verdict {
 		st.banUntil = now.Add(time.Duration(s.banSecondsLocked(st)) * time.Second)
 		st.banStreak++
 		if s.onBan != nil {
-			s.onBan(rc.IP, st.banUntil, score, streakReason(reason, st.banStreak))
+			s.onBan(key, st.banUntil, score, streakReason(reason, st.banStreak))
 		}
 		return Verdict{ActionTarpit, score, "ban:" + streakReason(reason, st.banStreak), st.banUntil}
 	}

@@ -59,7 +59,7 @@ thresholds:
   score_decay: 0.92    # scores decay over time — forgiveness is built in
 ```
 
-Score sources: honeypot hits, WAF signatures, behavioral detectors (enum404, credstuff, botshape), feed matches, rule actions `score:+N`. Canary hits go straight to 100.
+Score sources: honeypot hits, WAF signatures, behavioral detectors (enum404, credstuff, botshape), feed matches, rule actions `score:+N`. Canary hits go straight to 100. IPv6 is scored per containing `/64` (IPv4 remains per-address), so rotating interface identifiers inside one subscriber prefix cannot reset accumulation; events still report the individual address and include the `/64` as `score_key`.
 
 ## Ghost mode
 
@@ -84,16 +84,18 @@ curl http://127.0.0.1:8092/_proxea/fingerprint
 nft_bans: true
 nft_ban_table: inet proxea-fw
 nft_ban_set: banned4
+nft_ban_set6: banned6
 ```
 
-Requires the set and an early drop rule:
+Requires the sets and early drop rules. `banned6` must have the `interval` flag because IPv6 bans install the containing `/64` range:
 
 ```bash
 nft add set inet proxea-fw banned4 '{ type ipv4_addr; flags timeout; }'
-# plus: ip saddr @banned4 drop early in the input chain
+nft add set inet proxea-fw banned6 '{ type ipv6_addr; flags timeout,interval; }'
+# plus: ip saddr @banned4 drop and ip6 saddr @banned6 drop early in the input chain
 ```
 
-Hard failsafes: never bans allowlisted IPs, `allow_cidrs`, loopback or the edge's own address. nft errors only log — they never break the request path. IPv4 and IPv6 sets are both supported (banned4/banned6).
+Hard failsafes: never bans allowlisted IPs, `allow_cidrs`, loopback or the edge's own address; for IPv6, any protected address overlapping the containing `/64` vetoes the range ban (the allowlist wins). nft errors only log — they never break the request path. If `banned6` already exists without `interval`, delete and recreate it before enabling IPv6 L4 bans.
 
 ## Behavioral detectors (opt-in)
 
