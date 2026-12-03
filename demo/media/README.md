@@ -10,13 +10,18 @@ traffic.
 | --- | --- | --- |
 | `tapes/enumerate.tape` | `enumerate.mp4` | the documented `attacks enumerate` command; fast probes converge on uniform nginx pages, then the tarpit makes response time jump |
 | `tapes/credstuff.tape` | `credstuff.mp4` | the documented `attacks credstuff` command; failed logins accumulate until the tarpit slows the client |
-| `tapes/defender.tape` | `defender.mp4` + `defender.gif` | the documented `attacks watch` live events feed while a real enumeration attack runs in the background |
+| `tapes/defender.tape` | `defender.mp4` + `defender.gif` | the documented `attacks watch` live events/bans feed while a real enumeration attack runs in the background |
 | `tapes/maze.tape` | `maze.mp4` | real `curl` output from `robots.txt` and `/articles/x`, including generated prose and links deeper into the maze |
 
 Each scene starts from a freshly recreated compose stack and fresh control-plane
 database. `Hide` is used only for shell setup and for interrupting long-running
 attack/watch processes after the meaningful defense behavior is already on
-screen. The attack output itself is whatever the real scripts print.
+screen. The attack output itself is whatever the real scripts print. Hidden
+setup exports `ATTACK_TIMEOUT=5` (the same value used by the demo smoke
+workflow) so post-ban client timeouts do not make the clips minutes long; it
+does not change the edge's scoring, tarpit duration, or ban enforcement.
+The attack image sets `PYTHONUNBUFFERED=1` so Docker-attached output arrives
+when it happens rather than in a terminal-unfriendly flush at process exit.
 
 ## Regenerate in GitHub Actions
 
@@ -33,7 +38,9 @@ requires the workflow file to exist on the default branch before manual
 dispatch is available.
 
 The run uploads one artifact containing the MP4s, the README-sized GIF, a
-`validation.json` ffprobe summary, and extracted PNG frames for visual review.
+`validation.json` ffprobe summary, extracted PNG frames for visual review,
+and `nftables-defender.txt` showing the real firewall set immediately after
+the defender scene.
 
 ## Regenerate locally on Linux
 

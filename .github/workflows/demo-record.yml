@@ -20,9 +20,9 @@ name: demo-record
 #   demo/media/tapes/maze.tape       → out/maze.mp4       (anti-crawler maze)
 #
 # Every tape records the real compose stack and the real attack scripts. The
-# workflow also uploads ffprobe metadata and extracted PNG frames so reviewers
-# can verify that the terminal content is present and legible, not just that
-# ffmpeg produced a nonzero file.
+# workflow also uploads ffprobe metadata, extracted PNG frames, and the post-scene
+# nftables ruleset so reviewers can verify terminal legibility and that the
+# defender ban was a real firewall mutation, not just a nonzero video file.
 
 on:
   workflow_dispatch:

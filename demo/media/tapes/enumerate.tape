@@ -32,7 +32,7 @@ Enter
 # Attack rows print elapsed milliseconds as integer + "ms". A four-digit
 # value means the scoring engine has put the attacker in the 8s tarpit.
 Wait+Screen@30s /[4-9][0-9][0-9][0-9]ms/
-Sleep 1500ms
+Sleep 2500ms
 
 Hide
 Ctrl+C

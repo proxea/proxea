@@ -7,9 +7,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEMO="$ROOT/demo"
 OUT="$ROOT/demo/media/out"
+VALIDATION="$ROOT/demo/media/validation"
 SCENES=(enumerate credstuff defender maze)
 
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$VALIDATION"
 
 cleanup() {
   status=$?
@@ -75,6 +76,24 @@ for scene in "${SCENES[@]}"; do
   (cd "$ROOT" && vhs "$tape")
   test -s "$clip"
   ls -lh "$clip"
+
+  # The defender scene should end with a real ban. Capture the actual nft
+  # ruleset as review evidence instead of merely claiming the L4 blackhole.
+  # This diagnostic is outside the recording and never appears in the clip.
+  if [ "$scene" = defender ]; then
+    (
+      cd "$DEMO"
+      {
+        echo "# nftables evidence captured immediately after defender.mp4"
+        echo "# table inet proxea (built-in firewall syncer)"
+        docker compose exec -T edge nft list table inet proxea || true
+        echo
+        echo "# optional proxea-fw executor diagnostic (disabled in the demo)"
+        docker compose exec -T edge nft list table inet proxea-fw || true
+      } > "$VALIDATION/nftables-defender.txt" 2>&1
+    ) || true
+    cat "$VALIDATION/nftables-defender.txt" || true
+  fi
 done
 
 # The README-sized derivative: same real defender recording, recompressed as

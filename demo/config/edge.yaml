@@ -54,10 +54,12 @@ rate:
 tarpit:
   seconds: 8
 
-# real L4 bans inside the demo network namespace (cap_add NET_ADMIN)
-nft_bans: true
-nft_ban_table: inet proxea-fw
-nft_ban_set: banned4
+# real L4 bans inside the demo network namespace (cap_add NET_ADMIN).
+# The edge's built-in firewall syncer creates and uses inet proxea/proxea_ban.
+# Do not enable the separate opt-in proxea-fw executor here unless the demo
+# image also creates that table; otherwise every ban tries the same nft write
+# twice and the second one logs a missing-table error.
+nft_bans: false
 nft_set: proxea_ban
 nft_dry_run: false
 

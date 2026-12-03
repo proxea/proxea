@@ -8,10 +8,12 @@ Require docker
 Require curl
 
 Set Shell "bash"
-Set FontSize 17
+# This scene's explanatory tarpit row is the longest line in the set. A
+# slightly smaller font and tighter padding keep it on one terminal row.
+Set FontSize 16
 Set Width 1280
 Set Height 720
-Set Padding 32
+Set Padding 24
 Set Framerate 30
 Set TypingSpeed 24ms
 Set Theme "GitHub Dark"
@@ -32,7 +34,7 @@ Enter
 # Four-digit milliseconds = the tarpit is holding the credential-stuffing
 # client instead of answering at normal speed.
 Wait+Screen@30s /[4-9][0-9][0-9][0-9]ms/
-Sleep 1500ms
+Sleep 2500ms
 
 Hide
 Ctrl+C
