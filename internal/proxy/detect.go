@@ -301,7 +301,12 @@ func (e *Edge) postUpstream(r *http.Request, ev *telemetry.Event) {
 		if n := e.enumWin.add(key, now, e.enumWindow); n%e.enumBurst == 0 {
 			e.sent.RecordEvent(key, "enum404")
 			e.metrics.Detect("enum404")
-			ev.Reason = "enum404"
+			// En un evento observado Reason pertenece al enforcement
+			// hipotético que habría cortado antes; el detector post-response
+			// suma score/métrica pero no pisa esa evidencia.
+			if !ev.Observed {
+				ev.Reason = "enum404"
+			}
 		}
 	}
 
@@ -314,7 +319,9 @@ func (e *Edge) postUpstream(r *http.Request, ev *telemetry.Event) {
 		} else if n := e.authWin.add(key, now, e.authWindow); n%e.authBurst == 0 {
 			e.sent.RecordEvent(key, "credstuff")
 			e.metrics.Detect("credstuff")
-			ev.Reason = "credstuff"
+			if !ev.Observed {
+				ev.Reason = "credstuff"
+			}
 		}
 	}
 }

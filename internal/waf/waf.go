@@ -262,6 +262,28 @@ func (e *Engine) Inspect(r *http.Request, w http.ResponseWriter) InspectResult {
 	return res
 }
 
+// prefixReadCloser recompone un body del que ya se leyó un prefijo:
+// primero devuelve lo bufferado y después sigue leyendo el resto del
+// reader original. Así la inspección WAF puede capar lo que analiza sin
+// truncar jamás el stream que el reverse proxy debe reenviar.
+type prefixReadCloser struct {
+	prefix *bytes.Reader
+	rest   io.ReadCloser
+}
+
+func (b *prefixReadCloser) Read(p []byte) (int, error) {
+	if b.prefix != nil {
+		n, err := b.prefix.Read(p)
+		if err != io.EOF {
+			return n, err
+		}
+		b.prefix = nil
+	}
+	return b.rest.Read(p)
+}
+
+func (b *prefixReadCloser) Close() error { return b.rest.Close() }
+
 // inspectTx corre la transacción Coraza completa de w sobre r:
 // conexión, URI, headers, body fase 2 (se lee UNA vez y se restaura
 // intacto — el reverse proxy lo sigue necesitando, y un engine
@@ -287,17 +309,21 @@ func inspectTx(w coraza.WAF, r *http.Request) (interrupted bool, ids []int) {
 	if it := tx.ProcessRequestHeaders(); it != nil {
 		interrupted = true
 	}
-	// fase 2: el body se lee UNA vez y se restaura intacto — el reverse
-	// proxy lo sigue necesitando para el upstream. En el pipeline real ya
-	// viene acotado por MaxBytesReader (rate.max_body); aquí se limita
-	// además al tope Coraza-side para no buffer infinito en tests/uso
-	// directo (un body > techo está denegado por preflight de todas
-	// formas, así que lo bufferado ES el body completo).
+	// fase 2: el body se lee UNA vez para inspección, capado al tope
+	// Coraza-side para no buffer infinito. Lo leído NO se pierde: queda
+	// como prefijo delante del resto no consumido, así el upstream recibe
+	// exactamente el mismo byte stream aunque el body supere el cap.
 	if !interrupted && tx.IsRequestBodyAccessible() &&
 		r.Body != nil && r.Body != http.NoBody {
 		body, rerr := io.ReadAll(io.LimitReader(r.Body, maxBodyBuffer))
-		r.Body.Close()
-		r.Body = io.NopCloser(bytes.NewReader(body))
+		if rerr != nil {
+			// Error de red/reader: conserva lo alcanzado como antes y cierra
+			// el origen roto; no hay stream confiable que continuar.
+			r.Body.Close()
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		} else {
+			r.Body = &prefixReadCloser{prefix: bytes.NewReader(body), rest: r.Body}
+		}
 		if rerr == nil && len(body) > 0 {
 			if it, _, berr := tx.ReadRequestBodyFrom(bytes.NewReader(body)); berr == nil && it != nil {
 				interrupted = true

@@ -2,6 +2,22 @@
 # Copiar a /etc/proxea/edge.yaml en el VPS.
 
 mode: edge            # edge | agent
+
+# observe: modo observación (shadow). El pipeline corre COMPLETO —
+# honeypots, canaries, WAF, rate, reglas, sentinel scoring — y cada
+# evento registra lo que enforcement HABRÍA hecho (decision/reason
+# hipotéticos + observed: true), pero NADA bloquea, frena, tarpittea
+# ni instala bans nft: todo el tráfico llega al upstream. El scoring
+# acumula igual, así se ven las trayectorias de escalada reales.
+# Workflow de evaluación: desplegar con observe: true → revisar los
+# eventos observed=1 durante días/semanas → ajustar falsos positivos
+# → apagar observe y REINICIAR el edge (el reload en caliente no
+# reconstruye el pipeline — solo un restart cambia de modo). Recién
+# ahí enforcement real. Excepciones opt-in: el maze y el JS challenge
+# siguen sirviendo de verdad si se habilitan explícitamente (quien
+# los activa ya eligió esa interacción). Ver docs/07-evaluation.md.
+# observe: false
+
 listen: 127.0.0.1:8091
 admin_listen: 127.0.0.1:8092
 backend: http://127.0.0.1:8080

@@ -15,6 +15,20 @@ admin_token: <required>
 
 The admin API binds loopback only. It exposes status, metrics, config reload, cache purge/stats and the ghost-mode self-audit under `/_proxea/*`. It is never meant to be reachable from the network.
 
+## Observe mode (shadow)
+
+```yaml
+observe: true   # default false = enforce
+```
+
+The whole pipeline runs — honeypots, canaries, WAF, rate limits, rules, Sentinel scoring — but **nothing is enforced**: no deny, no tarpit, no `Retry-After`, no nftables ban, no control-plane ban report. Every request reaches the upstream exactly as if the edge were not there, and every event records what enforcement *would* have done.
+
+In the event stream the hypothetical verdict is visible as `decision`/`reason` (e.g. `deny` / `waf:sqli_meta`, `tarpit` / `ban:credstuff streak=1`) plus **`observed: true`**, while `upstream_status` shows what the origin actually answered. Requests that would have passed anyway carry no flag — an absent `observed` always describes a real outcome. When several layers would have fired, the **first** hypothetical enforcement wins, because that is the one real enforcement would have executed before cutting the pipeline. Scoring accumulates unchanged, so escalation trajectories (tarpit → ban, `ban_active` repeats) are fully visible. Metrics count hypothetical verdicts by design — they answer "what *would* traffic look like enforced?".
+
+Two documented exceptions stay real when explicitly enabled, because the operator opted into that interaction: the **maze** (opt-in trap content, not a denial of legitimate traffic) and the **JS challenge** — each applies only when it is the first action of the pipeline; once an earlier hypothetical enforcement exists, they stand down like everything else.
+
+Flipping `observe` requires a **restart** of the edge: hot reload does not rebuild the constructed pipeline. The full evaluation workflow — queries, false-positive criteria, rollout — is in [07-evaluation.md](07-evaluation.md).
+
 ## Routing
 
 Two layers:

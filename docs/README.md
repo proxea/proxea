@@ -8,5 +8,6 @@
 | [04-limitations.md](04-limitations.md) | Honest limits: scale, DDoS, detection boundaries |
 | [05-security.md](05-security.md) | Vulnerability disclosure policy |
 | [06-tuning.md](06-tuning.md) | False positives, scoring calibration, measure-before-block |
+| [07-evaluation.md](07-evaluation.md) | Observe mode: measure the full pipeline on real traffic before enforcing |
 
 The demo playground has its own guide in [../demo/README.md](../demo/README.md).

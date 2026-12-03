@@ -29,6 +29,17 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadObserveFlag(t *testing.T) {
+	p := writeTemp(t, "mode: edge\nobserve: true\n")
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Observe {
+		t.Fatal("observe: true no parseó")
+	}
+}
+
 func TestLoadRejectsBadMode(t *testing.T) {
 	p := writeTemp(t, "mode: banana\n")
 	if _, err := Load(p); err == nil {

@@ -40,8 +40,16 @@ type Event struct {
 	ScoreKey string    `json:"score_key,omitempty"` // entidad de scoring (/64 en IPv6) si difiere de ip
 	Decision string    `json:"decision"`            // allow|deny|tarpit|rate|preflight
 	Reason   string    `json:"reason"`
-	Latency  float64   `json:"latency_ms,omitempty"`
-	Upstream int       `json:"upstream_status,omitempty"`
+	// Observed distingue enforcement real de enforcement hipotético en
+	// observe mode. Si es true, Decision/Reason describen lo que el edge
+	// HABRÍA hecho (deny/tarpit/…) pero el request siguió al upstream;
+	// upstream_status muestra lo que realmente respondió el origen. Si el
+	// campo está ausente, Decision describe el outcome real: un deny sin
+	// observed fue bloqueado de verdad; un allow pasó sin enforcement.
+	// Los requests que habrían pasado de todas formas no llevan el flag.
+	Observed bool    `json:"observed,omitempty"`
+	Latency  float64 `json:"latency_ms,omitempty"`
+	Upstream int     `json:"upstream_status,omitempty"`
 	// Vhost: dominio del vhost que sirvió el request (vacío = backend
 	// default o ruta prefix). Aditivo — no cambia el schema previo.
 	Vhost string `json:"vhost,omitempty"`

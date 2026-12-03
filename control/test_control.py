@@ -482,6 +482,29 @@ def test_event_score_key_ipv6_visible():
         assert row["ip"] == ip
 
 
+def test_event_observed_flag_persisted():
+    r = client.post("/v1/tenants", params={"id": "tobs", "name": "Obs"}, headers=ADMIN)
+    edge = {"Authorization": f"Bearer {r.json()['edge_token']}"}
+    client.post("/v1/events", params={"tenant": "tobs"},
+                json={"ip": "5.5.5.5", "method": "GET", "path": "/.env",
+                      "decision": "deny", "reason": "honeypot:env",
+                      "score": 20, "observed": True},
+                headers=edge)
+    client.post("/v1/events", params={"tenant": "tobs"},
+                json={"ip": "5.5.5.6", "method": "GET", "path": "/ok",
+                      "decision": "allow", "reason": "ok", "score": 0},
+                headers=edge)
+
+    events = client.get("/v1/events", params={"tenant": "tobs"},
+                        headers=ADMIN).json()["events"]
+    obs = next(e for e in events if e["ip"] == "5.5.5.5")
+    normal = next(e for e in events if e["ip"] == "5.5.5.6")
+    # SQLite guarda el flag como 1; NULL significa outcome real/legacy
+    # (el edge omite observed=false por omitempty).
+    assert obs["observed"] == 1
+    assert normal["observed"] is None
+
+
 def test_events_stream_sse():
     r = client.post("/v1/tenants", params={"id": "tss", "name": "SS"}, headers=ADMIN)
     edge = {"Authorization": f"Bearer {r.json()['edge_token']}"}
@@ -1335,6 +1358,42 @@ def test_migracion_db_vieja_preserva_tokens(tmp_path):
     # idempotente: reabrir no rompe nada ni rehashea dos veces
     mig2 = DB(dbfile)
     assert mig2.edge_token_valid("legacy", "edgetok123") is True
+
+
+def test_migracion_events_observed_idempotente(tmp_path):
+    """DBs viejas ganan events.observed por ALTER nullable; reabrir no repite
+    ni rompe la migración."""
+    import sqlite3 as _sq
+    from db import DB
+
+    dbfile = str(tmp_path / "events-vieja.db")
+    raw = _sq.connect(dbfile)
+    raw.executescript("""
+    CREATE TABLE events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id TEXT NOT NULL,
+        ip TEXT,
+        method TEXT,
+        path TEXT,
+        decision TEXT,
+        reason TEXT,
+        score REAL,
+        created_at INTEGER NOT NULL
+    );
+    """)
+    raw.commit()
+    raw.close()
+
+    mig = DB(dbfile)
+    with mig.connect() as cx:
+        cols = {r["name"] for r in cx.execute("PRAGMA table_info(events)")}
+    assert "observed" in cols
+    mig.record_event("legacy", {"ip": "6.6.6.6", "method": "GET", "path": "/x",
+                                "decision": "deny", "reason": "honeypot:x",
+                                "observed": True})
+    assert mig.recent_events("legacy", 1)[0]["observed"] == 1
+    mig2 = DB(dbfile)  # idempotente: segunda apertura no falla ni duplica
+    assert mig2.recent_events("legacy", 1)[0]["observed"] == 1
 
 
 def test_rate_limit_auth_banea_tras_fallos():

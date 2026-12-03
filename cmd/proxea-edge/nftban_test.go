@@ -78,6 +78,31 @@ func TestNftBansNil(t *testing.T) {
 	nb.ban("8.8.8.8") // no panic, no exec
 }
 
+// TestNftBanObserveNeverExecs: en observe mode un ban puede existir como
+// estado/telemetría, pero JAMÁS sale un exec de nft — ni siquiera para
+// una IP pública limpia que en enforce instalaría el elemento.
+func TestNftBanObserveNeverExecs(t *testing.T) {
+	calls := make(chan string, 1)
+	old := runNFT
+	runNFT = func(args ...string) ([]byte, error) {
+		calls <- strings.Join(args, " ")
+		return nil, nil
+	}
+	defer func() { runNFT = old }()
+
+	cfg := &config.Config{Observe: true}
+	cfg.Defaults()
+	cfg.Thresholds.BanSeconds = 600
+	nb := newNftBans(cfg, &proxy.CIDRs{})
+	nb.ban("8.8.4.4")
+	select {
+	case c := <-calls:
+		t.Fatalf("observe mode ejecutó nft: %s", c)
+	case <-time.After(150 * time.Millisecond):
+		// ok: would-be ban quedó solo como estado/telemetría
+	}
+}
+
 // TestNftBanIPv6: una v6 pública limpia banea contra banned6 con el
 // mismo mecanismo y failsafe que v4 (mismas protecciones; si el set
 // no existe en el server el exec falla y solo loggea — cubierto por
@@ -169,8 +194,8 @@ func TestNftBanIPv6AllowlistOverlap(t *testing.T) {
 	}
 	target := "2001:db8:aaaa:bbbb::9"
 	protected := []string{
-		"2001:db8:aaaa:bbbb::/64",  // exactamente el rango objetivo
-		"2001:db8:aaaa::/48",       // contenedora
+		"2001:db8:aaaa:bbbb::/64",   // exactamente el rango objetivo
+		"2001:db8:aaaa::/48",        // contenedora
 		"2001:db8:aaaa:bbbb::5/128", // una sola IP dentro del rango
 	}
 	for _, cidr := range protected {

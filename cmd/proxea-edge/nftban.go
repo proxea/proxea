@@ -50,6 +50,7 @@ type nftBans struct {
 	allow     *proxy.CIDRs    // allowlist dinámica (control → pull)
 	allowCIDR []*net.IPNet    // allow_cidrs estático del yaml
 	own       map[string]bool // IPs propias del edge (interfaces locales)
+	observe   bool            // true = jamás ejecutar nft (modo observación)
 }
 
 // newNftBans construye el ejecutor desde la config vigente.
@@ -69,6 +70,7 @@ func newNftBans(cfg *config.Config, allow *proxy.CIDRs) *nftBans {
 		allow:     allow,
 		allowCIDR: allowCIDR,
 		own:       localIPs(),
+		observe:   cfg.Observe,
 	}
 }
 
@@ -208,8 +210,8 @@ func (n *nftBans) safe(ip string) bool {
 // síncrono y barato; el exec corre en goroutine — el caller (onBan
 // del sentinel) está bajo el mutex del sentinel y no puede esperar.
 func (n *nftBans) ban(ip string) {
-	if n == nil {
-		return
+	if n == nil || n.observe {
+		return // observe mode: el ban se registra, jamás se instala en nft
 	}
 	set, target, ok := n.setFor(ip)
 	if !ok {

@@ -61,6 +61,13 @@ Proxea inverts this:
   compiled into the binary. Detection-only by default (measure first),
   blocking when you opt in. Virtual patching per tenant: push SecLang
   directives from the control plane, applied atomically without restart.
+- **Observe mode** — `observe: true` runs the *entire* pipeline in shadow:
+  every trap, limit, rule and Sentinel escalation is evaluated and recorded,
+  but nothing is ever blocked, tarpitted or banned (`nft` is never even
+  executed). Every event carries what *would* have happened. Deploy in
+  shadow, measure your false positives against real traffic, flip to
+  enforcement when the data says you're ready — adoption as a ramp, not a
+  leap of faith. See [the evaluation workflow](docs/07-evaluation.md).
 - **Rate limiting, scoring, tarpits** — per-IP token buckets, decay-based
   scoring, and a ghost-skinned tarpit that wastes attacker time while
   looking like a slow nginx.

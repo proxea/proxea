@@ -49,6 +49,17 @@ func (s *eventSink) hasReason(prefix string) bool {
 	return false
 }
 
+// last devuelve el último evento reportado (los Reporter del edge se
+// invocan sincrónicamente al final de ServeHTTP).
+func (s *eventSink) last() telemetry.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.evs) == 0 {
+		return telemetry.Event{}
+	}
+	return s.evs[len(s.evs)-1]
+}
+
 // mkEdge monta un edge de test con los detectores que hagan falta.
 // El sentinel va con thresholds altísimos: el test mide el detector,
 // no el ban por acumulación de no_auth.

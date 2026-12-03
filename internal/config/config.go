@@ -15,6 +15,10 @@ import (
 // Config es la configuración completa de proxea-edge.
 type Config struct {
 	Mode string `yaml:"mode"` // "edge" | "agent"
+	// Observe: modo observación (shadow). Todo el pipeline corre y los
+	// eventos registran lo que enforcement HABRÍA hecho, pero ninguna
+	// acción bloquea, frena o instala bans reales. Default false = enforce.
+	Observe bool `yaml:"observe"`
 
 	Listen      string `yaml:"listen"`       // "127.0.0.1:8091"
 	AdminListen string `yaml:"admin_listen"` // "127.0.0.1:8092"

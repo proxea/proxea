@@ -45,6 +45,17 @@ func TestWrite_Roundtrip(t *testing.T) {
 	}
 }
 
+func TestObservedOmitempty(t *testing.T) {
+	normal, _ := json.Marshal(Event{Decision: "allow", Reason: "ok"})
+	if bytes.Contains(normal, []byte(`"observed"`)) {
+		t.Fatalf("evento normal serializó observed=false: %s", normal)
+	}
+	obs, _ := json.Marshal(Event{Decision: "deny", Reason: "honeypot", Observed: true})
+	if !bytes.Contains(obs, []byte(`"observed":true`)) {
+		t.Fatalf("evento observado sin flag: %s", obs)
+	}
+}
+
 func TestWrite_Truncates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.jsonl")
 	l, _ := Open(path)

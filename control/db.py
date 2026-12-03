@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS events (
     tenant_id TEXT NOT NULL,
     ip TEXT,
     score_key TEXT,
+    observed INTEGER,      -- 1 = enforcement hipotético en observe mode; NULL = outcome real
     method TEXT,
     path TEXT,
     ua TEXT,
@@ -316,6 +317,10 @@ class DB:
         for col in ("ua", "country", "asn", "score_key"):
             if col not in ev_cols:
                 c.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
+        # observe mode (shadow): 1 marca acciones que enforcement HABRÍA
+        # aplicado pero que pasaron al upstream; NULL = outcome real/legacy.
+        if "observed" not in ev_cols:
+            c.execute("ALTER TABLE events ADD COLUMN observed INTEGER")
 
         if "note" not in cols("bans"):
             c.execute("ALTER TABLE bans ADD COLUMN note TEXT")
@@ -368,14 +373,20 @@ class DB:
         score_key = ev.get("score_key") or score_key_for(ev.get("ip"))
         if score_key:
             score_key = score_key[:80]
+        # El edge omite observed cuando es false (omitempty). En SQLite
+        # queda NULL — mismo valor que una fila legacy — y solo 1 significa
+        # "habría sido enforcement pero pasó". Las consultas de evaluación
+        # filtran observed=1, así legacy y no-observado quedan fuera igual.
+        observed = 1 if ev.get("observed") else None
         with self.connect() as c:
             c.execute(
-                "INSERT INTO events(tenant_id,ip,score_key,method,path,ua,country,asn,"
-                "decision,reason,score,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO events(tenant_id,ip,score_key,observed,method,path,ua,country,asn,"
+                "decision,reason,score,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     tenant,
                     ev.get("ip"),
                     score_key,
+                    observed,
                     ev.get("method"),
                     (ev.get("path") or "")[:300],
                     (ev.get("ua") or "")[:300],

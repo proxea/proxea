@@ -60,12 +60,17 @@ func main() {
 	}
 	defer audit.Close()
 
-	// firewall (nftables o stub)
-	fw := firewall.New("inet proxea", cfg.NftSet, cfg.Thresholds.BanSeconds, cfg.NftDryRun)
-	if !cfg.NftDryRun {
+	// firewall (nftables o stub). En observe mode no puede salir NINGÚN
+	// exec de nft: el ban se registra como hipotético pero jamás se instala.
+	fwDryRun := cfg.NftDryRun || cfg.Observe
+	fw := firewall.New("inet proxea", cfg.NftSet, cfg.Thresholds.BanSeconds, fwDryRun)
+	if !fwDryRun {
 		if err := fw.InitRuleset("input", ""); err != nil {
 			log.Printf("firewall init (continuando sin L4): %v", err)
 		}
+	}
+	if cfg.Observe {
+		log.Printf("OBSERVE MODE: pipeline completo sin enforcement (deny/tarpit/ban L4 son solo telemetría)")
 	}
 
 	// control-plane client: pull de reglas + reporte bans/eventos.
@@ -96,6 +101,19 @@ func main() {
 		Decay:         cfg.Thresholds.Decay,
 		TarpitSeconds: cfg.Tarpit.Seconds,
 	}, func(ip string, until time.Time, score float64, reason string) {
+		if cfg.Observe {
+			// Ban hipotético: Sentinel conserva banUntil y el evento queda
+			// marcado (observed=true, reason=ban:…/ban_active), pero jamás se
+			// toca nftables. Tampoco se reporta al control: la tabla bans
+			// representa enforcement REAL activo y no tiene marker de
+			// hipotético — un would-be ban ahí confundiría operadores y
+			// dispararía alertas de ban-storm por bans que nunca existieron.
+			// La visibilidad centralizada del would-be ban ya está en el
+			// stream de eventos, que es la superficie de evaluación.
+			log.Printf("BAN(observado) %s score=%.0f reason=%s hasta %s — sin enforcement",
+				ip, score, reason, until.Format(time.RFC3339))
+			return
+		}
 		log.Printf("BAN %s score=%.0f reason=%s hasta %s", ip, score, reason, until.Format(time.RFC3339))
 		if err := fw.Ban(ip, until); err != nil {
 			log.Printf("fw ban %s: %v", ip, err)
@@ -166,7 +184,7 @@ func main() {
 	dynCred := &proxy.CredCanaries{}
 	// bans L4 opt-in: el failsafe consulta dynAllow (estado vivo del
 	// pull) + allow_cidrs del yaml + IPs propias del edge.
-	if cfg.NftBans {
+	if cfg.NftBans && !cfg.Observe {
 		nb = newNftBans(cfg, dynAllow)
 		log.Printf("nft_bans: bans L4 en %s %s/%s (ttl %ds)",
 			cfg.NftBanTable, cfg.NftBanSet, cfg.NftBanSet6,
@@ -263,6 +281,7 @@ func main() {
 		TarpitSecs:           cfg.Tarpit.Seconds,
 		AllowCIDRs:           cfg.AllowCIDRs,
 		Honeypots:            cfg.HoneypotPaths,
+		Observe:              cfg.Observe,
 		MazeEnabled:          cfg.MazeEnabled,
 		MazePrefix:           cfg.MazePrefix,
 		MazeSeed:             cfg.MazeSeed,

@@ -108,6 +108,9 @@ type Edge struct {
 	ghost        bool          // deny uniforme estilo nginx ("no existe")
 	ghostProfile string        // nginx | welcome | dark
 	ghostJitter  time.Duration // latencia variable extra en denies
+	// observe: shadow mode — enforcement se registra como hipotético
+	// (event observed=true) pero el request continúa al upstream.
+	observe bool
 }
 
 // Config agrupa dependencias ya construidas por cmd/proxea-edge.
@@ -132,6 +135,12 @@ type Config struct {
 	TarpitSecs  float64
 	AllowCIDRs  []string
 	Honeypots   []string // prefijos trampa, case-insensitive
+	// Observe: true corre todo el pipeline sin aplicar enforcement:
+	// denies/rate/tarpits/sentinel quedan registrados como hipotéticos
+	// (event observed=true) y el tráfico llega al upstream. El maze y el
+	// JS challenge son excepciones documentadas: quien los habilita ya
+	// eligió esa interacción explícita.
+	Observe bool
 	// v1.9 maze anti-crawler: laberinto infinito venenoso bajo MazePrefix.
 	// Los hits NO alimentan el Sentinel — el maze ES el castigo; banear
 	// al crawler lo liberaría. Eventos decision="maze" en el feed.
@@ -194,6 +203,7 @@ func New(cfg Config) (*Edge, error) {
 		maxBody: int64(cfg.MaxBodyKB) * 1024,
 		tarpitS: cfg.TarpitSecs,
 		allowed: map[string]bool{},
+		observe: cfg.Observe,
 	}
 	if cfg.Limiter == nil {
 		e.rl = ratelimit.New(0, 1<<30, 0) // sin tope real: nunca estorba
@@ -592,6 +602,42 @@ func (e *Edge) privateIP(ip string) bool {
 	return false
 }
 
+// denyOrObserve aplica o registra una negación. En enforce escribe el
+// deny uniforme y devuelve true (el request terminó). En observe marca
+// observed=true y devuelve false: el pipeline sigue hasta el upstream.
+// Solo la PRIMERA acción hipotética fija Decision/Reason — es la que
+// enforcement real habría ejecutado antes de cortar el pipeline; las
+// capas posteriores siguen corriendo para scoring/detección, pero no
+// pisan ese veredicto.
+func (e *Edge) denyOrObserve(w http.ResponseWriter, r *http.Request, ev *telemetry.Event, reason string) bool {
+	if e.observe {
+		if !ev.Observed {
+			ev.Decision, ev.Reason = "deny", reason
+			ev.Observed = true
+		}
+		return false
+	}
+	ev.Decision, ev.Reason = "deny", reason
+	e.deny(w, r)
+	return true
+}
+
+// tarpitOrObserve: igual que denyOrObserve para una acción tarpit.
+// Un tarpit observado no puede "simularse" sin frenar al cliente —
+// la única observación honesta es dejar pasar el request al upstream.
+func (e *Edge) tarpitOrObserve(w http.ResponseWriter, ev *telemetry.Event, reason string) bool {
+	if e.observe {
+		if !ev.Observed {
+			ev.Decision, ev.Reason = "tarpit", reason
+			ev.Observed = true
+		}
+		return false
+	}
+	ev.Decision, ev.Reason = "tarpit", reason
+	e.serveTarpit(w)
+	return true
+}
+
 // ServeHTTP es el pipeline completo.
 func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// anti-spoof: el secreto edge→origin jamás lo fija el cliente,
@@ -649,30 +695,35 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 0. preflight: CIDR allowlist + método + tamaño
 	if !e.cidrOK(ip) {
-		ev.Decision, ev.Reason = "deny", "cidr"
-		e.deny(w, r)
-		return
+		if e.denyOrObserve(w, r, &ev, "cidr") {
+			return
+		}
 	}
 	if !e.allowed[r.Method] {
-		ev.Decision, ev.Reason = "deny", "method"
-		e.deny(w, r)
-		return
+		if e.denyOrObserve(w, r, &ev, "method") {
+			return
+		}
 	}
 	if r.ContentLength > e.maxBody {
-		ev.Decision, ev.Reason = "deny", "body_size"
-		e.deny(w, r)
-		return
+		if e.denyOrObserve(w, r, &ev, "body_size") {
+			return
+		}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, e.maxBody)
+	// El cap de body ES parte del enforcement de body_size: en observe
+	// no se instala — un body grande también debe llegar intacto al
+	// upstream (la decisión hipotética ya quedó en el evento).
+	if !e.observe {
+		r.Body = http.MaxBytesReader(w, r.Body, e.maxBody)
+	}
 
 	// 0.5 honeypot: paths trampa que el tráfico legítimo jamás toca.
 	// Antes del WAF — ni gastar análisis: deny + score directo.
 	if h := e.honeypotHit(r.URL.Path); h != "" {
 		e.sent.RecordEvent(ip, "signature")
 		ev.FastHit = "honeypot"
-		ev.Decision, ev.Reason = "deny", "honeypot:"+strings.TrimPrefix(h, "/")
-		e.deny(w, r)
-		return
+		if e.denyOrObserve(w, r, &ev, "honeypot:"+strings.TrimPrefix(h, "/")) {
+			return
+		}
 	}
 
 	// 0.55 private surface (v1.8): rutas admin/panel solo desde
@@ -681,10 +732,12 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// en internet. Score de firma: quien escanea /admin se marca.
 	if p := e.privateHit(r.URL.Path); p != "" && !e.privateIP(ip) {
 		e.sent.RecordEvent(ip, "signature")
-		ev.FastHit = "private"
-		ev.Decision, ev.Reason = "deny", "private:"+strings.TrimPrefix(p, "/")
-		e.deny(w, r)
-		return
+		if ev.FastHit == "" {
+			ev.FastHit = "private"
+		}
+		if e.denyOrObserve(w, r, &ev, "private:"+strings.TrimPrefix(p, "/")) {
+			return
+		}
 	}
 
 	// 0.6 canary tokens: paths trampa del control (pull). Tocarlos es
@@ -694,14 +747,16 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if c := e.canaries.Match(r.URL.Path); c != "" {
 		e.sent.RecordEvent(ip, "canary")
 		e.metrics.Detect("canary")
-		ev.FastHit = "canary"
+		if ev.FastHit == "" {
+			ev.FastHit = "canary"
+		}
 		p := r.URL.Path
 		if len(p) > 48 {
 			p = p[:48]
 		}
-		ev.Decision, ev.Reason = "deny", "canary:"+strings.TrimPrefix(p, "/")
-		e.deny(w, r)
-		return
+		if e.denyOrObserve(w, r, &ev, "canary:"+strings.TrimPrefix(p, "/")) {
+			return
+		}
 	}
 
 	// 0.65 credential canary (v1.6): POST a una auth_path cuyo body
@@ -714,10 +769,12 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if marker, hit := e.sniffCredCanary(r); hit {
 			e.sent.RecordEvent(ip, "canary")
 			e.metrics.Detect("credcanary")
-			ev.FastHit = "credcanary"
-			ev.Decision, ev.Reason = "deny", "credcanary:"+marker
-			e.deny(w, r)
-			return
+			if ev.FastHit == "" {
+				ev.FastHit = "credcanary"
+			}
+			if e.denyOrObserve(w, r, &ev, "credcanary:"+marker) {
+				return
+			}
 		}
 	}
 
@@ -733,7 +790,11 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// laberinto infinito — antes del WAF (no gastar análisis en ellos).
 	// No hay deny ni score: el maze ES el castigo, y cualquier crawler
 	// que lo siga se delata solo en el feed (decision="maze").
-	if e.mz != nil {
+	// Si observe ya convirtió un enforcement anterior, el maze no se aplica:
+	// enforcement real jamás habría llegado a esta capa. Cuando sí se
+	// alcanza limpio, el maze queda unchanged — es contenido-trampa opt-in,
+	// no una negación de tráfico legítimo.
+	if e.mz != nil && !ev.Observed {
 		if e.mazeRobots && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			r.URL.Path == "/robots.txt" {
 			ev.Decision, ev.Reason = "maze", "robots"
@@ -751,7 +812,11 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 1. WAF: firmas rápidas + Coraza (según modo)
 	wres := e.wafe.Inspect(r, w)
-	ev.FastHit = wres.FastHit
+	// Un FastHit previo (honeypot/private/canary observado) es la primera
+	// señal del pipeline y no se pisa; sin él, el WAF marca la suya.
+	if ev.FastHit == "" {
+		ev.FastHit = wres.FastHit
+	}
 	// reglas CRS matcheadas: en detection permite ver qué HABRÍA
 	// bloqueado el WAF (observabilidad del modo shadow).
 	if len(wres.Matched) > 0 {
@@ -764,30 +829,35 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if wres.Blocked {
 		e.sent.RecordEvent(ip, "signature")
-		ev.Decision = "deny"
+		var reason string
 		if wres.PatchHit {
 			// patch engine del control: bloquea aunque el WAF principal
 			// esté en detection_only. Reason con id de regla si se ve.
 			e.metrics.Detect("patchblock")
 			if wres.PatchID != 0 {
-				ev.Reason = fmt.Sprintf("waf:patch:%d", wres.PatchID)
+				reason = fmt.Sprintf("waf:patch:%d", wres.PatchID)
 			} else {
-				ev.Reason = "waf:patch"
+				reason = "waf:patch"
 			}
 		} else {
-			ev.Reason = "waf:" + firstNonEmpty(wres.FastHit, "coraza")
+			reason = "waf:" + firstNonEmpty(wres.FastHit, "coraza")
 		}
-		e.deny(w, r)
-		return
+		if e.denyOrObserve(w, r, &ev, reason) {
+			return
+		}
 	}
 
 	// 2. rate limit por IP
 	if !e.rl.Allow(ip) {
 		e.sent.RecordEvent(ip, "rate")
-		ev.Decision, ev.Reason = "deny", "rate"
-		w.Header().Set("Retry-After", "10")
-		e.deny(w, r)
-		return
+		// Retry-After es parte del enforcement: en un pass-through
+		// observado sería una señal/header falso sobre la respuesta real.
+		if !e.observe {
+			w.Header().Set("Retry-After", "10")
+		}
+		if e.denyOrObserve(w, r, &ev, "rate") {
+			return
+		}
 	}
 
 	// 3. feeds blocklist → alimenta score
@@ -796,7 +866,12 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f := e.feeds.Listed(ip); f != "" {
 			e.sent.RecordEvent(ip, "signature")
 			sig = true
-			ev.Reason = "feed:" + f
+			// La razón de un feed no reemplaza un enforcement hipotético
+			// anterior: ese veredicto es el que enforcement real habría
+			// aplicado antes de llegar a esta capa.
+			if !ev.Observed {
+				ev.Reason = "feed:" + f
+			}
 		}
 	}
 
@@ -822,30 +897,36 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}); v.Matched {
 			switch v.Action {
 			case "allow":
-				ev.Decision, ev.Reason = "allow",
-					fmt.Sprintf("rule:%d", v.RuleID)
+				// Un allow explícito sigue cortando el pipeline como
+				// siempre; si ya había enforcement hipotético anterior,
+				// ese veredicto es el que enforcement real habría
+				// ejecutado antes de llegar aquí y no se pisa.
+				if !ev.Observed {
+					ev.Decision, ev.Reason = "allow",
+						fmt.Sprintf("rule:%d", v.RuleID)
+				}
 				e.serveUpstream(w, r, &ev)
 				return
 			case "deny":
-				ev.Decision, ev.Reason = "deny",
-					fmt.Sprintf("rule:%d", v.RuleID)
-				e.deny(w, r)
-				return
+				if e.denyOrObserve(w, r, &ev, fmt.Sprintf("rule:%d", v.RuleID)) {
+					return
+				}
 			case "tarpit":
-				ev.Decision, ev.Reason = "tarpit",
-					fmt.Sprintf("rule:%d", v.RuleID)
-				e.serveTarpit(w)
-				return
+				if e.tarpitOrObserve(w, &ev, fmt.Sprintf("rule:%d", v.RuleID)) {
+					return
+				}
 			case "rate":
 				// rate:N/min por (regla, IP). Pasar no permite:
 				// la request sigue el pipeline normal.
 				key := fmt.Sprintf("%d|%s", v.RuleID, ip)
 				if !e.routeRL.Allow(key, v.RatePerMin) {
 					e.sent.RecordEvent(ip, "rate")
-					ev.Decision, ev.Reason = "deny", "route_rate"
-					w.Header().Set("Retry-After", "10")
-					e.deny(w, r)
-					return
+					if !e.observe {
+						w.Header().Set("Retry-After", "10")
+					}
+					if e.denyOrObserve(w, r, &ev, "route_rate") {
+						return
+					}
 				}
 			case "score":
 				e.sent.AddScore(ip, v.Score)
@@ -879,8 +960,10 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch v.Action {
 	case sentinel.ActionTarpit:
 		// tarpit por score (no ban): JS challenge en vez de tarpit si
-		// está activo y el cliente aún no resolvió.
-		if e.jsOn && !cookieOK && strings.HasPrefix(v.Reason, "tarpit:") {
+		// está activo y el cliente aún no resolvió. El challenge es una
+		// excepción deliberada del observe mode cuando es la PRIMERA acción:
+		// es opt-in y sigue siendo enforcement real si el operador lo habilita.
+		if e.jsOn && !cookieOK && !ev.Observed && strings.HasPrefix(v.Reason, "tarpit:") {
 			ev.Decision = "challenge"
 			if ev.Reason == "" {
 				ev.Reason = v.Reason
@@ -888,25 +971,31 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			e.serveChallengePage(w, r, ip)
 			return
 		}
-		ev.Decision = "tarpit"
-		if ev.Reason == "" {
-			ev.Reason = v.Reason
+		reason := ev.Reason
+		if reason == "" {
+			reason = v.Reason
 		}
-		e.serveTarpit(w)
-		return
+		if e.tarpitOrObserve(w, &ev, reason) {
+			return
+		}
 	case sentinel.ActionDeny:
-		ev.Decision = "deny"
-		if ev.Reason == "" {
-			ev.Reason = v.Reason
+		reason := ev.Reason
+		if reason == "" {
+			reason = v.Reason
 		}
-		e.deny(w, r)
-		return
+		if e.denyOrObserve(w, r, &ev, reason) {
+			return
+		}
 	}
 
 	// 5. allow → rutas prefix → vhost por Host → backend default
-	ev.Decision = "allow"
-	if ev.Reason == "" {
-		ev.Reason = v.Reason
+	// Si observe ya convirtió una acción anterior, Decision/Reason quedan
+	// con el enforcement hipotético; el upstream igual se sirve aquí.
+	if !ev.Observed {
+		ev.Decision = "allow"
+		if ev.Reason == "" {
+			ev.Reason = v.Reason
+		}
 	}
 	e.serveUpstream(w, r, &ev)
 }

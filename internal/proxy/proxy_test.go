@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -164,6 +165,219 @@ func TestHoneypotDeny(t *testing.T) {
 	w = req(t, e, "GET", "http://edge/legit", "Mozilla/5.0")
 	if w.Code != 200 {
 		t.Fatalf("ruta limpia debió 200: %d", w.Code)
+	}
+}
+
+// TestObserveHoneypotPassThroughRecords: observe mode no bloquea el
+// honeypot — llega al upstream — pero el evento conserva decision/reason
+// del enforcement hipotético con observed=true. El scoring sigue subiendo
+// y un request limpio no lleva el flag.
+func TestObserveHoneypotPassThroughRecords(t *testing.T) {
+	sink := &eventSink{}
+	hits := make(chan struct{}, 4)
+	sent := sentinel.New(sentinel.Thresholds{
+		TarpitScore: 65, BanScore: 85, BanSeconds: 3600,
+		GlobalRPS: 400, Decay: 0.92,
+	}, nil)
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		hits <- struct{}{}
+		w.Write([]byte("ok"))
+	}, &Config{
+		Observe:   true,
+		Honeypots: []string{"/wp-admin"},
+		Sentinel:  sent,
+	}, sink)
+
+	w := req(t, e, "GET", "http://edge/wp-admin/options.php", "Mozilla/5.0")
+	if w.Code != 200 || w.Body.String() != "ok" {
+		t.Fatalf("honeypot observado debió pasar upstream: %d %q", w.Code, w.Body.String())
+	}
+	if len(hits) != 1 {
+		t.Fatalf("backend no recibió el request observado: hits=%d", len(hits))
+	}
+	ev := sink.last()
+	if ev.Decision != "deny" || ev.Reason != "honeypot:wp-admin" || !ev.Observed {
+		t.Fatalf("evento observado mal: %+v", ev)
+	}
+	if ev.FastHit != "honeypot" || ev.Upstream != 200 {
+		t.Fatalf("fast_hit/upstream mal en observado: %+v", ev)
+	}
+	score1 := sent.Score("10.0.0.9")
+	if score1 <= 0 {
+		t.Fatalf("scoring no arrancó tras honeypot observado: %v", score1)
+	}
+
+	// Segundo hit observado: el pipeline completo sigue acumulando score.
+	req(t, e, "GET", "http://edge/wp-admin/options.php", "Mozilla/5.0")
+	if score2 := sent.Score("10.0.0.9"); score2 <= score1 {
+		t.Fatalf("scoring no acumuló en observe: antes=%v después=%v", score1, score2)
+	}
+
+	// Tráfico que enforcement también habría permitido: pasa, pero sin flag.
+	w = req(t, e, "GET", "http://edge/legit", "Mozilla/5.0")
+	if w.Code != 200 {
+		t.Fatalf("limpio debió 200: %d", w.Code)
+	}
+	ev = sink.last()
+	if ev.Decision != "allow" || ev.Observed {
+		t.Fatalf("tráfico normal no debe llevar observed: %+v", ev)
+	}
+}
+
+// TestObserveWAFPassThrough: una firma que en enforce sería 403 llega al
+// upstream en observe y queda como deny hipotético observado.
+func TestObserveWAFPassThrough(t *testing.T) {
+	sink := &eventSink{}
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}, &Config{Observe: true}, sink)
+
+	w := req(t, e, "GET", "http://edge/../../etc/passwd", "Mozilla/5.0")
+	if w.Code != 200 || w.Body.String() != "ok" {
+		t.Fatalf("WAF observado debió pasar upstream: %d %q", w.Code, w.Body.String())
+	}
+	ev := sink.last()
+	if ev.Decision != "deny" || ev.Reason != "waf:traversal" || !ev.Observed {
+		t.Fatalf("evento WAF observado mal: %+v", ev)
+	}
+	if ev.Upstream != 200 {
+		t.Fatalf("upstream_status debe reflejar el pass-through real: %+v", ev)
+	}
+}
+
+// TestObserveBodySizePassThroughIntact: el cap de body también es
+// enforcement. En observe el request grande llega completo al upstream
+// y el evento conserva el deny hipotético body_size.
+func TestObserveBodySizePassThroughIntact(t *testing.T) {
+	sink := &eventSink{}
+	gotLen := make(chan int, 1)
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotLen <- len(b)
+		w.Write([]byte("ok"))
+	}, &Config{Observe: true, MaxBodyKB: 1}, sink)
+
+	payload := strings.Repeat("x", 4096)
+	r := httptest.NewRequest("POST", "http://edge/upload", strings.NewReader(payload))
+	r.RemoteAddr = "10.0.0.9:1234"
+	r.Header.Set("User-Agent", "Mozilla/5.0")
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, r)
+	if w.Code != 200 || w.Body.String() != "ok" {
+		t.Fatalf("body observado debió pasar upstream: %d %q", w.Code, w.Body.String())
+	}
+	if len(gotLen) != 1 || <-gotLen != len(payload) {
+		t.Fatalf("upstream no recibió el body íntegro: len(channel)=%d", len(gotLen))
+	}
+	ev := sink.last()
+	if ev.Decision != "deny" || ev.Reason != "body_size" || !ev.Observed {
+		t.Fatalf("body_size observado mal: %+v", ev)
+	}
+}
+
+// TestObserveSentinelBanPassThrough: cruzar ban score tampoco frena el
+// request en observe. El evento sigue mostrando el would-be ban (reason
+// ban:… como en enforce) con observed=true.
+func TestObserveSentinelBanPassThrough(t *testing.T) {
+	sink := &eventSink{}
+	sent := sentinel.New(sentinel.Thresholds{
+		TarpitScore: 65, BanScore: 85, BanSeconds: 3600,
+		GlobalRPS: 400, Decay: 0.92,
+	}, nil)
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}, &Config{Observe: true, Sentinel: sent}, sink)
+	sent.AddScore("10.0.0.9", 80)
+
+	w := req(t, e, "GET", "http://edge/", "Mozilla/5.0")
+	if w.Code != 200 || w.Body.String() != "ok" {
+		t.Fatalf("ban observado debió pasar upstream: %d %q", w.Code, w.Body.String())
+	}
+	ev := sink.last()
+	if ev.Decision != "tarpit" || !strings.HasPrefix(ev.Reason, "ban:") || !ev.Observed {
+		t.Fatalf("would-be ban no visible como observado: %+v", ev)
+	}
+}
+
+// TestObserveRateLimitPassThrough: rate cuenta y scorea igual, pero el
+// request excedido sigue al upstream sin Retry-After falso.
+func TestObserveRateLimitPassThrough(t *testing.T) {
+	sink := &eventSink{}
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}, &Config{
+		Observe: true,
+		Limiter: ratelimit.New(1, 2, 0), // burst 2 → el 3ro sería deny
+	}, sink)
+	req(t, e, "GET", "http://edge/", "Mozilla/5.0")
+	req(t, e, "GET", "http://edge/", "Mozilla/5.0")
+	w := req(t, e, "GET", "http://edge/", "Mozilla/5.0")
+	if w.Code != 200 || w.Body.String() != "ok" {
+		t.Fatalf("rate observado debió pasar upstream: %d %q", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Retry-After"); got != "" {
+		t.Fatalf("pass-through observado llevó Retry-After=%q", got)
+	}
+	ev := sink.last()
+	if ev.Decision != "deny" || ev.Reason != "rate" || !ev.Observed {
+		t.Fatalf("rate observado mal: %+v", ev)
+	}
+}
+
+// TestObserveFirstEnforcementWins: un POST oversize a un honeypot toca
+// DOS capas que enforcement cortaría — pero enforcement real habría
+// caído en la primera (body_size, capa 0). El evento observado conserva
+// ese veredicto; el honeypot posterior no lo pisa.
+func TestObserveFirstEnforcementWins(t *testing.T) {
+	sink := &eventSink{}
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Write([]byte("ok"))
+	}, &Config{
+		Observe:   true,
+		MaxBodyKB: 1,
+		Honeypots: []string{"/wp-admin"},
+	}, sink)
+
+	r := httptest.NewRequest("POST", "http://edge/wp-admin/x", strings.NewReader(strings.Repeat("x", 4096)))
+	r.RemoteAddr = "10.0.0.9:1234"
+	r.Header.Set("User-Agent", "Mozilla/5.0")
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("observe debió pasar upstream: %d", w.Code)
+	}
+	ev := sink.last()
+	if ev.Decision != "deny" || ev.Reason != "body_size" || !ev.Observed {
+		t.Fatalf("el primer enforcement hipotético debió ganar: %+v", ev)
+	}
+}
+
+// TestObservePostUpstreamKeepsHypotheticalReason: un hit WAF observado
+// cuyo upstream 404ea dispara enum404 — el detector suma score/métrica
+// pero NO pisa el reason del enforcement hipotético original.
+func TestObservePostUpstreamKeepsHypotheticalReason(t *testing.T) {
+	sink := &eventSink{}
+	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}, &Config{
+		Observe:         true,
+		Enum404Burst:    1, // cualquier 404 dispara el detector
+		Enum404WindowS:  60,
+		AuthPostBurst:   1000,
+		AuthPostWindowS: 60,
+	}, sink)
+
+	w := req(t, e, "GET", "http://edge/../../etc/passwd", "Mozilla/5.0")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("la respuesta real es la del upstream (404): %d", w.Code)
+	}
+	ev := sink.last()
+	if ev.Decision != "deny" || ev.Reason != "waf:traversal" || !ev.Observed {
+		t.Fatalf("enum404 post-response pisó el veredicto hipotético: %+v", ev)
+	}
+	if ev.Upstream != http.StatusNotFound {
+		t.Fatalf("upstream_status debe ser el real: %+v", ev)
 	}
 }
 
