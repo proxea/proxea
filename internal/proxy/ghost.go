@@ -32,8 +32,10 @@ import (
 	"math/rand"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/proxea/proxea/internal/nginxshim"
 	"github.com/proxea/proxea/internal/tarpit"
 )
 
@@ -59,6 +61,17 @@ var nginx502 = []byte("<html>\r\n" +
 	"<head><title>502 Bad Gateway</title></head>\r\n" +
 	"<body>\r\n" +
 	"<center><h1>502 Bad Gateway</h1></center>\r\n" +
+	"<hr><center>nginx</center>\r\n" +
+	"</body>\r\n" +
+	"</html>\r\n")
+
+// nginx405: lo que un nginx pelado devuelve a métodos que el static
+// module no sirve (medido contra nginx/1.29.3 real: OPTIONS/PUT/DELETE/
+// métodos-desconocidos en mayúsculas → 405, GET/HEAD/POST → 404).
+var nginx405 = []byte("<html>\r\n" +
+	"<head><title>405 Not Allowed</title></head>\r\n" +
+	"<body>\r\n" +
+	"<center><h1>405 Not Allowed</h1></center>\r\n" +
 	"<hr><center>nginx</center>\r\n" +
 	"</body>\r\n" +
 	"</html>\r\n")
@@ -129,25 +142,40 @@ func Rewrite404Decide(ghost bool, profile string, passUpstream404 bool) bool {
 func convergeUpstream404(resp *http.Response) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(nginx404))
-	resp.ContentLength = int64(len(nginx404))
+	// misma matriz que la deny: GET/HEAD/POST → 404, el resto → 405 —
+	// la ficción es uniforme aunque el 404 lo haya producido la app.
+	body, statusLine := nginx404, "404 Not Found"
+	status := http.StatusNotFound
+	if resp.Request != nil && !ghostableMethod(resp.Request.Method) {
+		body, statusLine = nginx405, "405 Not Allowed"
+		status = http.StatusMethodNotAllowed
+	}
+	resp.StatusCode = status
+	resp.Status = strconv.Itoa(status) + " " + statusLine[strings.Index(statusLine, " ")+1:]
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.ContentLength = int64(len(body))
 	resp.Header = http.Header{
 		"Content-Type":   []string{"text/html"},
 		"Server":         []string{"nginx"},
-		"Content-Length": []string{strconv.Itoa(len(nginx404))},
+		"Content-Length": []string{strconv.Itoa(len(body))},
+	}
+	// marcado para la sustitución byte-exacta en el shim — el 404 del
+	// upstream converge igual que una deny, no solo en el body.
+	if resp.Request != nil {
+		markCanonHeaders(resp.Request, statusLine, len(body))
 	}
 }
 
 // upstreamErrWriter: ErrorHandler de los reverse proxies. Origin
 // caído = 502 página nginx en ghost mode (es lo que devolvería un
 // nginx real con upstream muerto); legacy → deny JSON.
-func upstreamErrWriter(ghost bool) func(http.ResponseWriter) {
+func upstreamErrWriter(ghost bool) func(http.ResponseWriter, *http.Request) {
 	if ghost {
-		return func(w http.ResponseWriter) {
-			writeGhost(w, http.StatusBadGateway)
+		return func(w http.ResponseWriter, r *http.Request) {
+			writeGhostNginx(w, r, http.StatusBadGateway, nginx502)
 		}
 	}
-	return writeDeny
+	return func(w http.ResponseWriter, r *http.Request) { writeDeny(w) }
 }
 
 // serveTarpit: el castigo temporal es el mismo; la piel cambia con
@@ -165,7 +193,7 @@ func (e *Edge) serveTarpit(w http.ResponseWriter) {
 // (default), welcome decoy (200) o socket cerrado (dark). El jitter
 // opcional añade latencia variable para que el timing de un deny no
 // sea distinguible del de una respuesta de origin.
-func (e *Edge) deny(w http.ResponseWriter) {
+func (e *Edge) deny(w http.ResponseWriter, r *http.Request) {
 	if !e.ghost {
 		writeDeny(w)
 		return
@@ -184,10 +212,62 @@ func (e *Edge) deny(w http.ResponseWriter) {
 			_ = conn.Close()
 			return
 		}
-		writeGhost(w, http.StatusNotFound) // sin hijack → 404
+		writeGhostNginx(w, r, http.StatusNotFound, nginx404) // sin hijack → 404
 	case GhostWelcome:
 		writeGhostBody(w, http.StatusOK, nginxWelcome)
 	default: // nginx y cualquier valor desconocido
-		writeGhost(w, http.StatusNotFound)
+		writeGhostNginx(w, r, http.StatusNotFound, nginx404)
 	}
+}
+
+// writeGhostNginx emite la deny fantasma con la matriz de métodos
+// medida de nginx stock: GET/HEAD/POST → 404 (el static module revisa
+// existencia primero para POST — y en la ficción nada existe); el resto
+// de métodos → 405 (el static los rechaza antes de mirar el path).
+// Además marca la respuesta en el shim para que el bloque de headers
+// salga byte-exacto nginx (orden Server, Date, Content-Type,
+// Content-Length, Connection) — Go jamás escribe ese orden.
+func writeGhostNginx(w http.ResponseWriter, r *http.Request, status int, body404 []byte) {
+	body := body404
+	statusLine := "404 Not Found"
+	if status == http.StatusBadGateway {
+		body = nginx502
+		statusLine = "502 Bad Gateway"
+	} else if status == http.StatusNotFound && !ghostableMethod(r.Method) {
+		body = nginx405
+		statusLine = "405 Not Allowed"
+		status = http.StatusMethodNotAllowed
+	}
+	markCanonHeaders(r, statusLine, len(body))
+	writeGhostBody(w, status, body)
+}
+
+// markCanonHeaders construye el bloque de headers byte-exacto de
+// nginx y lo registra en el shim de la conn para la sustitución.
+// Orden medido de nginx real: Server, Date, Content-Type,
+// Content-Length, Connection — y status line siempre HTTP/1.1,
+// incluso para requests 1.0 (medido). Sin shim (tests) no-op: los
+// headers de Go quedan — comportamiento fallback correcto.
+func markCanonHeaders(r *http.Request, statusLine string, bodyLen int) {
+	rw, ok := nginxshim.RewriterFrom(r.Context())
+	if !ok {
+		return
+	}
+	connTok := "keep-alive"
+	if r.Close {
+		connTok = "close"
+	}
+	hdr := "HTTP/1.1 " + statusLine + "\r\n" +
+		"Server: nginx\r\n" +
+		"Date: " + time.Now().UTC().Format("Mon, 02 Jan 2006 15:04:05 GMT") + "\r\n" +
+		"Content-Type: text/html\r\n" +
+		"Content-Length: " + strconv.Itoa(bodyLen) + "\r\n" +
+		"Connection: " + connTok + "\r\n\r\n"
+	rw.SetNextResponseHeaders([]byte(hdr))
+}
+
+// ghostableMethod: los métodos que en nginx-stock-path-inexistente
+// devuelven 404. El resto (OPTIONS/PUT/DELETE/desconocidos) → 405.
+func ghostableMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodPost
 }

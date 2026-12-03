@@ -19,12 +19,15 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"time"
 
 	"github.com/proxea/proxea/internal/config"
+	"github.com/proxea/proxea/internal/nginxshim"
 	"github.com/proxea/proxea/internal/proxy"
 	"golang.org/x/crypto/acme/autocert"
 )
@@ -53,6 +56,7 @@ func serveACME(cfg *config.Config, edge http.Handler, vhosts *proxy.Vhosts) {
 		TLSConfig:         m.TLSConfig(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		ConnContext:       nginxshim.ConnContext,
 	}
 	go func() {
 		log.Printf("acme http→https en %s", cfg.ACME.ListenHTTP)
@@ -65,7 +69,18 @@ func serveACME(cfg *config.Config, edge http.Handler, vhosts *proxy.Vhosts) {
 	}()
 	log.Printf("acme tls en %s (email=%s cache=%s)",
 		cfg.ACME.ListenTLS, cfg.ACME.Email, cfg.ACME.CacheDir)
-	if err := tlsSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+	// Cadena explícita: tcp → tls (autocert) → nginxshim. El shim va
+	// DESPUÉS de la terminación TLS: ve los bytes descifrados, que es
+	// donde vive la gramática HTTP/1 que nginx enforcement exige.
+	// h2 queda en pass-through por diseño (HPACK no tiene la superficie
+	// de fingerprinting de header order / status line textual).
+	tcpLn, err := net.Listen("tcp", cfg.ACME.ListenTLS)
+	if err != nil {
+		log.Printf("acme tls listen: %v", err)
+		return
+	}
+	tlsLn := tls.NewListener(tcpLn, m.TLSConfig())
+	if err := tlsSrv.Serve(nginxshim.Wrap(tlsLn)); err != nil && err != http.ErrServerClosed {
 		log.Printf("acme tls: %v", err)
 	}
 }

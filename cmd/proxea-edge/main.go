@@ -24,6 +24,7 @@ import (
 	"github.com/proxea/proxea/internal/firewall"
 	"github.com/proxea/proxea/internal/geoip"
 	"github.com/proxea/proxea/internal/iptoasn"
+	"github.com/proxea/proxea/internal/nginxshim"
 	"github.com/proxea/proxea/internal/proxy"
 	"github.com/proxea/proxea/internal/ratelimit"
 	"github.com/proxea/proxea/internal/rules"
@@ -33,7 +34,7 @@ import (
 )
 
 // edgeVersion viaja en cada heartbeat al control.
-const edgeVersion = "1.8.1"
+const edgeVersion = "1.9.1"
 
 func main() {
 	cfgPath := flag.String("config", "edge.yaml", "ruta del edge.yaml")
@@ -309,6 +310,9 @@ func main() {
 		Handler:           edge,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		// ConnContext expone la shimConn al handler — el marcado de
+		// bloques canónicos nginx (denies ghost) depende de él.
+		ConnContext: nginxshim.ConnContext,
 	}
 
 	// admin API local (status/metrics/reload) — bind localhost only
@@ -398,7 +402,14 @@ func main() {
 		cfg.Mode, edgeVersion, edgeID, cfg.Listen, backend,
 		cfg.Thresholds.TarpitScore, cfg.Thresholds.BanScore,
 		len(dynVhosts.Domains()), cfg.ACME.Enabled)
-	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+	// Listener explícito envuelto en el nginxshim: enforcement de
+	// protocolo byte-exacto nginx (414/400/505/0.9) antes de que Go
+	// parsee, y sustitución de headers canónicos en las denies ghost.
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		log.Fatalf("edge listen: %v", err)
+	}
+	if err := srv.Serve(nginxshim.Wrap(ln)); err != http.ErrServerClosed {
 		log.Fatalf("edge: %v", err)
 	}
 }

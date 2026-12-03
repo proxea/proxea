@@ -367,7 +367,7 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 
 // newVhostProxy: igual que el de rutas pero con transport propio
 // (origin_insecure) y lockdown de headers edge→origin.
-func newVhostProxy(origin *url.URL, secret string, tr http.RoundTripper, errFn func(http.ResponseWriter), rewrite404 bool) *httputil.ReverseProxy {
+func newVhostProxy(origin *url.URL, secret string, tr http.RoundTripper, errFn func(http.ResponseWriter, *http.Request), rewrite404 bool) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Transport: tr,
 		Director: func(r *http.Request) {
@@ -397,7 +397,7 @@ func newVhostProxy(origin *url.URL, secret string, tr http.RoundTripper, errFn f
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			errFn(w)
+			errFn(w, r)
 		},
 	}
 }

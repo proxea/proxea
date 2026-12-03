@@ -31,16 +31,24 @@ func TestGhostDenyNginx404(t *testing.T) {
 		w.Write([]byte("ok"))
 	}, ghostCfg("nginx"), nil)
 
-	for _, tc := range []struct{ method, path string }{
-		{"DELETE", "http://edge/"},        // método no permitido
-		{"GET", "http://edge/.env"},       // honeypot
-		{"GET", "http://edge/wp-admin/x"}, // honeypot 2
-		{"OPTIONS", "http://edge/"},       // método
-		{"PUT", "http://edge/"},           // método
+	// matriz medida de nginx stock en path inexistente: GET/HEAD/POST
+	// → 404; OPTIONS/PUT/DELETE/desconocidos → 405 (el static module
+	// los rechaza antes de mirar el path). La deny fantasma reproduce
+	// esa matriz exacta — todo lo demás sería fingerprint.
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		title        string
+	}{
+		{"DELETE", "http://edge/", 405, "405 Not Allowed"},
+		{"GET", "http://edge/.env", 404, "404 Not Found"},
+		{"GET", "http://edge/wp-admin/x", 404, "404 Not Found"},
+		{"OPTIONS", "http://edge/", 405, "405 Not Allowed"},
+		{"PUT", "http://edge/", 405, "405 Not Allowed"},
 	} {
 		w := reqIP(e, "10.9.9."+tc.method[1:]+"9", tc.method, tc.path, "x", nil)
-		if w.Code != http.StatusNotFound {
-			t.Fatalf("%s %s → %d, esperaba nginx 404", tc.method, tc.path, w.Code)
+		if w.Code != tc.status {
+			t.Fatalf("%s %s → %d, esperaba nginx %d", tc.method, tc.path, w.Code, tc.status)
 		}
 		if ct := w.Header().Get("Content-Type"); ct != "text/html" {
 			t.Fatalf("%s %s Content-Type=%q delata API", tc.method, tc.path, ct)
@@ -49,9 +57,9 @@ func TestGhostDenyNginx404(t *testing.T) {
 			t.Fatalf("%s %s Server=%q", tc.method, tc.path, sv)
 		}
 		body := w.Body.String()
-		if !strings.Contains(body, "404 Not Found") ||
+		if !strings.Contains(body, tc.title) ||
 			!strings.Contains(body, "<center>nginx</center>") {
-			t.Fatalf("%s %s body no es página nginx: %q", tc.method, tc.path, body)
+			t.Fatalf("%s %s body no es página nginx %q: %q", tc.method, tc.path, tc.title, body)
 		}
 		for _, leak := range []string{"denied", "autorizado", "proxea", "json"} {
 			if strings.Contains(strings.ToLower(body), leak) {
@@ -68,12 +76,21 @@ func TestGhostDenyUniform(t *testing.T) {
 		w.Write([]byte("ok"))
 	}, ghostCfg("nginx"), nil)
 
+	// uniformidad por clase de la matriz nginx: todos los métodos
+	// no-GET-ish reciben el MISMO 405 byte-idéntico entre sí, y los
+	// GET el mismo 404 — la variación por método es la de nginx, no
+	// una señal del edge.
 	a := reqIP(e, "10.9.1.1", "DELETE", "http://edge/", "x", nil)
-	b := reqIP(e, "10.9.1.2", "GET", "http://edge/.env", "x", nil)
+	b := reqIP(e, "10.9.1.2", "OPTIONS", "http://edge/cualquier", "x", nil)
 	c := reqIP(e, "10.9.1.3", "PUT", "http://edge/x", "x", nil)
 	if a.Code != b.Code || b.Code != c.Code ||
 		a.Body.String() != b.Body.String() || b.Body.String() != c.Body.String() {
-		t.Fatalf("denies no uniformes: %d/%d/%d", a.Code, b.Code, c.Code)
+		t.Fatalf("405s no uniformes entre métodos: %d/%d/%d", a.Code, b.Code, c.Code)
+	}
+	g1 := reqIP(e, "10.9.1.4", "GET", "http://edge/.env", "x", nil)
+	g2 := reqIP(e, "10.9.1.5", "GET", "http://edge/wp-admin/x", "x", nil)
+	if g1.Code != g2.Code || g1.Body.String() != g2.Body.String() {
+		t.Fatalf("404s no uniformes entre vías de deny")
 	}
 }
 
@@ -187,7 +204,7 @@ func TestGhostDarkRecorderFallback(t *testing.T) {
 	e := mkEdge(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	}, ghostCfg("dark"), nil)
-	w := reqIP(e, "10.9.4.1", "DELETE", "http://edge/", "x", nil)
+	w := reqIP(e, "10.9.4.1", "GET", "http://edge/.env", "x", nil)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("dark fallback = %d", w.Code)
 	}

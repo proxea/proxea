@@ -15,6 +15,7 @@ nothing; the defender learns everything — asserted, not just claimed.
 """
 import json
 import os
+import socket
 import sys
 import time
 import urllib.error
@@ -32,6 +33,47 @@ def check(name, ok, detail=""):
     print(f"  [{tag}] {name}" + (f" — {detail}" if detail and not ok else ""))
     if not ok:
         failures.append(name)
+
+
+def raw_probe(path_bytes, host, port, extra=b""):
+    """Envía bytes crudos de request y devuelve la respuesta wire-exacta.
+
+    La convergencia nginx vive en los bytes — status line, orden de
+    headers, página de error. urllib no sirve: normaliza y rehúsa.
+    """
+    req = path_bytes + extra
+    s = socket.create_connection((host, port), timeout=5)
+    s.sendall(req)
+    s.settimeout(3.0)
+    data = b""
+    try:
+        while True:
+            chunk = s.recv(8192)
+            if not chunk:
+                break
+            data += chunk
+            if b"\r\n\r\n" in data:
+                head, _, rest = data.partition(b"\r\n\r\n")
+                for line in head.split(b"\r\n"):
+                    if line.lower().startswith(b"content-length:"):
+                        if len(rest) >= int(line.split(b":")[1].strip()):
+                            raise StopIteration
+    except (StopIteration, socket.timeout):
+        pass
+    finally:
+        s.close()
+    return data
+
+
+def edge_hostport():
+    from urllib.parse import urlparse
+    u = urlparse(EDGE)
+    return u.hostname, u.port or 80
+
+
+NGINX404_BODY = (b"<html>\r\n<head><title>404 Not Found</title></head>\r\n"
+                 b"<body>\r\n<center><h1>404 Not Found</h1></center>\r\n"
+                 b"<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n")
 
 
 def fetch(url, timeout=15):
@@ -64,6 +106,46 @@ def phase1():
     check("denied honeypot and never-existent path are byte-identical",
           deny_body == missing_body and len(deny_body) > 0,
           f"len(deny)={len(deny_body)} len(missing)={len(missing_body)}")
+
+    # byte-level nginx convergence — the issue-#3 surface. raw probes
+    # assert what urllib can't see: status line, exact header order,
+    # pre-handler rejections. Reference bytes measured against real
+    # nginx/1.29.3 with server_tokens off.
+    host, port = edge_hostport()
+
+    resp = raw_probe(b"GET /.env HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", host, port)
+    head = resp.split(b"\r\n\r\n", 1)[0]
+    check("deny status line is HTTP/1.1 404 Not Found",
+          head.startswith(b"HTTP/1.1 404 Not Found\r\n"),
+          head[:60].decode("latin1", "replace"))
+    lines = head.split(b"\r\n")[1:]
+    order = [l.split(b":")[0] for l in lines if b":" in l]
+    check("deny header order is nginx canonical (Server,Date,CT,CL,Conn)",
+          order == [b"Server", b"Date", b"Content-Type", b"Content-Length", b"Connection"],
+          str(order))
+    check("deny body is the byte-exact nginx 404 page",
+          resp.endswith(NGINX404_BODY),
+          f"tail={resp[-40:]!r}")
+
+    resp = raw_probe(b"OPTIONS /.env HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", host, port)
+    check("OPTIONS deny is 405 like stock nginx on missing paths",
+          resp.startswith(b"HTTP/1.1 405 Not Allowed\r\n"),
+          resp[:60].decode("latin1", "replace"))
+
+    resp = raw_probe(b"GET /" + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", host, port)
+    check("over-long URI is rejected 414 nginx-style, pre-handler",
+          resp.startswith(b"HTTP/1.1 414 Request-URI Too Large\r\n"),
+          resp[:60].decode("latin1", "replace"))
+
+    resp = raw_probe(b"GET / HTTP/1.1\r\n\r\n", host, port)
+    check("missing Host on HTTP/1.1 is 400 nginx-style",
+          resp.startswith(b"HTTP/1.1 400 Bad Request\r\n") and b"Server: nginx" in resp,
+          resp[:60].decode("latin1", "replace"))
+
+    resp = raw_probe(b"GET / HTTP/9.9\r\nHost: x\r\n\r\n", host, port)
+    check("unsupported version is 505 nginx-style, no Go reason text",
+          resp.startswith(b"HTTP/1.1 505 HTTP Version Not Supported\r\n"),
+          resp[:70].decode("latin1", "replace"))
 
     # the maze: hostile crawlers don't get a 404 — they get an infinite
     # poison labyrinth. assertions: the trap serves generated articles,

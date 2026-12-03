@@ -80,8 +80,8 @@ type Edge struct {
 	dynAllow   *CIDRs
 	vhosts     *Vhosts  // dominios→origins empujados por control
 	honeypots  []string // prefijos lowercased
-	mz         *maze   // laberinto anti-crawler; nil = off
-	mazeRobots bool    // servir /robots.txt trampa
+	mz         *maze    // laberinto anti-crawler; nil = off
+	mazeRobots bool     // servir /robots.txt trampa
 	metrics    *Metrics
 	jsOn       bool
 	chalSecret []byte
@@ -135,12 +135,12 @@ type Config struct {
 	// v1.9 maze anti-crawler: laberinto infinito venenoso bajo MazePrefix.
 	// Los hits NO alimentan el Sentinel — el maze ES el castigo; banear
 	// al crawler lo liberaría. Eventos decision="maze" en el feed.
-	MazeEnabled  bool
-	MazePrefix   string // ej. "/articles/" — default "/maze/"
-	MazeSeed     string // salt estable; "" → deriva de ChallengeSecret/Secret
-	MazeDelayMS  int    // delay base por página (shaping); 0 = sin delay
-	MazeLinks    int    // links por página base; 0 → 16
-	MazeRobots   bool   // true = el edge sirve /robots.txt con Disallow del maze
+	MazeEnabled bool
+	MazePrefix  string // ej. "/articles/" — default "/maze/"
+	MazeSeed    string // salt estable; "" → deriva de ChallengeSecret/Secret
+	MazeDelayMS int    // delay base por página (shaping); 0 = sin delay
+	MazeLinks   int    // links por página base; 0 → 16
+	MazeRobots  bool   // true = el edge sirve /robots.txt con Disallow del maze
 	// v1.8 private surface: rutas admin solo alcanzables desde
 	// PrivateCIDRs (WireGuard/loopback); el resto ve deny uniforme.
 	PrivatePaths []string
@@ -333,7 +333,7 @@ func New(cfg Config) (*Edge, error) {
 	return e, nil
 }
 
-func newReverseProxy(backend *url.URL, errFn func(http.ResponseWriter), rewrite404 bool) *httputil.ReverseProxy {
+func newReverseProxy(backend *url.URL, errFn func(http.ResponseWriter, *http.Request), rewrite404 bool) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Director: func(r *http.Request) {
 			r.URL.Scheme = backend.Scheme
@@ -348,7 +348,7 @@ func newReverseProxy(backend *url.URL, errFn func(http.ResponseWriter), rewrite4
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			errFn(w)
+			errFn(w, r)
 		},
 	}
 }
@@ -647,17 +647,17 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 0. preflight: CIDR allowlist + método + tamaño
 	if !e.cidrOK(ip) {
 		ev.Decision, ev.Reason = "deny", "cidr"
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 	if !e.allowed[r.Method] {
 		ev.Decision, ev.Reason = "deny", "method"
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 	if r.ContentLength > e.maxBody {
 		ev.Decision, ev.Reason = "deny", "body_size"
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, e.maxBody)
@@ -668,7 +668,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.sent.RecordEvent(ip, "signature")
 		ev.FastHit = "honeypot"
 		ev.Decision, ev.Reason = "deny", "honeypot:"+strings.TrimPrefix(h, "/")
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 
@@ -680,7 +680,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.sent.RecordEvent(ip, "signature")
 		ev.FastHit = "private"
 		ev.Decision, ev.Reason = "deny", "private:"+strings.TrimPrefix(p, "/")
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 
@@ -697,7 +697,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p = p[:48]
 		}
 		ev.Decision, ev.Reason = "deny", "canary:"+strings.TrimPrefix(p, "/")
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 
@@ -713,7 +713,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			e.metrics.Detect("credcanary")
 			ev.FastHit = "credcanary"
 			ev.Decision, ev.Reason = "deny", "credcanary:"+marker
-			e.deny(w)
+			e.deny(w, r)
 			return
 		}
 	}
@@ -774,7 +774,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			ev.Reason = "waf:" + firstNonEmpty(wres.FastHit, "coraza")
 		}
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 
@@ -783,7 +783,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.sent.RecordEvent(ip, "rate")
 		ev.Decision, ev.Reason = "deny", "rate"
 		w.Header().Set("Retry-After", "10")
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 
@@ -826,7 +826,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case "deny":
 				ev.Decision, ev.Reason = "deny",
 					fmt.Sprintf("rule:%d", v.RuleID)
-				e.deny(w)
+				e.deny(w, r)
 				return
 			case "tarpit":
 				ev.Decision, ev.Reason = "tarpit",
@@ -841,7 +841,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					e.sent.RecordEvent(ip, "rate")
 					ev.Decision, ev.Reason = "deny", "route_rate"
 					w.Header().Set("Retry-After", "10")
-					e.deny(w)
+					e.deny(w, r)
 					return
 				}
 			case "score":
@@ -896,7 +896,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if ev.Reason == "" {
 			ev.Reason = v.Reason
 		}
-		e.deny(w)
+		e.deny(w, r)
 		return
 	}
 
