@@ -34,7 +34,7 @@ import (
 )
 
 // edgeVersion viaja en cada heartbeat al control.
-const edgeVersion = "1.9.1"
+const edgeVersion = "1.10.0"
 
 func main() {
 	cfgPath := flag.String("config", "edge.yaml", "ruta del edge.yaml")
