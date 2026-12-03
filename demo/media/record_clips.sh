@@ -17,7 +17,7 @@ cleanup() {
     echo "record failed — last demo stack logs follow" >&2
     (cd "$DEMO" && docker compose logs --tail=150) || true
   fi
-  (cd "$DEMO" && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
+  (cd "$DEMO" && docker compose --profile attacks down -v --remove-orphans >/dev/null 2>&1) || true
 }
 trap cleanup EXIT
 
@@ -35,12 +35,30 @@ wait_for_url() {
   return 1
 }
 
+wait_for_tcp() {
+  local name="$1" host="$2" port="$3"
+  for i in $(seq 1 90); do
+    # Open and close a bare TCP connection. Do not send an HTTP probe here:
+    # even a health-check request through the edge is real traffic and would
+    # appear in the defender event feed before the recorded attack begins.
+    if (exec 3<>/dev/tcp/$host/$port) 2>/dev/null; then
+      echo "$name accepting TCP after ${i}s"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "$name never accepted TCP at $host:$port" >&2
+  return 1
+}
+
 reset_stack() {
   echo "::group::reset demo stack"
-  (cd "$DEMO" && docker compose down -v --remove-orphans >/dev/null 2>&1 || true)
+  (cd "$DEMO" && docker compose --profile attacks down -v --remove-orphans >/dev/null 2>&1 || true)
   (cd "$DEMO" && docker compose up -d)
   wait_for_url control http://127.0.0.1:8090/health
-  wait_for_url edge http://127.0.0.1:8080/
+  # The edge starts only after bootstrap completes, so a listening socket is
+  # enough readiness evidence and avoids polluting the control-plane feed.
+  wait_for_tcp edge 127.0.0.1 8080
   echo "::endgroup::"
 }
 

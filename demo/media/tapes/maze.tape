@@ -7,10 +7,10 @@ Output "demo/media/out/maze.mp4"
 Require curl
 
 Set Shell "bash"
-Set FontSize 18
+Set FontSize 17
 Set Width 1280
 Set Height 720
-Set Padding 36
+Set Padding 32
 Set Framerate 30
 Set TypingSpeed 20ms
 Set Theme "GitHub Dark"
@@ -36,4 +36,4 @@ Sleep 800ms
 
 Type `grep -o 'href="/articles/[^"]*"' /tmp/maze.html | head -8`
 Enter
-Sleep 3000ms
+Sleep 4000ms

@@ -104,4 +104,4 @@ jobs:
       - name: teardown
         if: always()
         working-directory: demo
-        run: docker compose down -v --remove-orphans || true
+        run: docker compose --profile attacks down -v --remove-orphans || true

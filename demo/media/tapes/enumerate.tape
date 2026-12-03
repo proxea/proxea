@@ -8,10 +8,10 @@ Require docker
 Require curl
 
 Set Shell "bash"
-Set FontSize 18
+Set FontSize 17
 Set Width 1280
 Set Height 720
-Set Padding 36
+Set Padding 32
 Set Framerate 30
 Set TypingSpeed 24ms
 Set Theme "GitHub Dark"
@@ -26,7 +26,7 @@ Type "clear"
 Enter
 Show
 
-Type "docker compose --profile attacks run --rm -e PYTHONUNBUFFERED=1 attacks enumerate"
+Type "docker compose --profile attacks run --rm attacks enumerate"
 Enter
 
 # Attack rows print elapsed milliseconds as integer + "ms". A four-digit

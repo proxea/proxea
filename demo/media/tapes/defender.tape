@@ -8,10 +8,10 @@ Require docker
 Require curl
 
 Set Shell "bash"
-Set FontSize 18
+Set FontSize 17
 Set Width 1280
 Set Height 720
-Set Padding 36
+Set Padding 32
 Set Framerate 30
 Set TypingSpeed 24ms
 Set Theme "GitHub Dark"
@@ -22,20 +22,23 @@ Type "cd demo"
 Enter
 Type "export ATTACK_TIMEOUT=5"
 Enter
-Type "docker compose --profile attacks run --rm -e PYTHONUNBUFFERED=1 attacks enumerate >/tmp/proxea-defender-attack.log 2>&1 &"
+Type "docker compose --profile attacks run --rm attacks enumerate >/tmp/proxea-defender-attack.log 2>&1 < /dev/null &"
 Enter
 Sleep 1500ms
 Type "clear"
 Enter
 Show
 
-Type "docker compose --profile attacks run --rm -e PYTHONUNBUFFERED=1 attacks watch"
+Type "docker compose --profile attacks run --rm attacks watch"
 Enter
 
-# The feed first shows deny/honeypot events; wait until scoring escalates
-# visibly into a tarpit, then hold long enough for more live rows to arrive.
-Wait+Screen@35s /tarpit/
-Sleep 6500ms
+# The feed first shows deny/honeypot events and then tarpit rows. Wait for
+# the scoring engine to cross into a ban reason, then hold the result on
+# screen long enough to read it. The enforcement decision remains "tarpit"
+# (a banned client is still blackhole-fed), so the visible signal is "ban:" or
+# "ban_active" in the reason column.
+Wait+Screen@35s /ban/
+Sleep 4500ms
 
 Hide
 Ctrl+C
