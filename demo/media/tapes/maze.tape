@@ -17,8 +17,6 @@ Set Theme "GitHub Dark"
 Set CursorBlink false
 
 Hide
-Type "export PS1='$ '"
-Enter
 Type "clear"
 Enter
 Show

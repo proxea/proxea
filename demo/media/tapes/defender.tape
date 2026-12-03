@@ -20,18 +20,16 @@ Set CursorBlink false
 Hide
 Type "cd demo"
 Enter
-Type "export PS1='$ '"
-Enter
 Type "export ATTACK_TIMEOUT=5"
 Enter
-Type "docker compose --profile attacks run --rm attacks enumerate >/tmp/proxea-defender-attack.log 2>&1 &"
+Type "docker compose --profile attacks run --rm -e PYTHONUNBUFFERED=1 attacks enumerate >/tmp/proxea-defender-attack.log 2>&1 &"
 Enter
 Sleep 1500ms
 Type "clear"
 Enter
 Show
 
-Type "docker compose --profile attacks run --rm attacks watch"
+Type "docker compose --profile attacks run --rm -e PYTHONUNBUFFERED=1 attacks watch"
 Enter
 
 # The feed first shows deny/honeypot events; wait until scoring escalates

@@ -45,7 +45,7 @@ reset_stack() {
 }
 
 echo "::group::build demo stack"
-(cd "$DEMO" && docker compose build)
+(cd "$DEMO" && docker compose --profile attacks build)
 echo "::endgroup::"
 
 for scene in "${SCENES[@]}"; do

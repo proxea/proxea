@@ -20,15 +20,13 @@ Set CursorBlink false
 Hide
 Type "cd demo"
 Enter
-Type "export PS1='$ '"
-Enter
 Type "export ATTACK_TIMEOUT=5"
 Enter
 Type "clear"
 Enter
 Show
 
-Type "docker compose --profile attacks run --rm attacks credstuff"
+Type "docker compose --profile attacks run --rm -e PYTHONUNBUFFERED=1 attacks credstuff"
 Enter
 
 # Four-digit milliseconds = the tarpit is holding the credential-stuffing
