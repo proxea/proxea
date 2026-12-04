@@ -27,11 +27,6 @@ name: demo-record
 
 on:
   workflow_dispatch:
-  # TEMPORARY iteration-only trigger: GitHub cannot manually dispatch a brand
-  # new workflow until the file exists on the default branch. This push trigger
-  # is removed before merge review; the shipped workflow is manual-only.
-  push:
-    branches: [video-pipeline]
 
 permissions:
   contents: read
