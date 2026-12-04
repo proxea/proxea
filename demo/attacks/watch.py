@@ -1,4 +1,4 @@
-"""Live tail of the defense events feed — the other side of the wall.
+"""Live tail of the defense events and bans feed — the other side of the wall.
 
 Run this in a second terminal while attacks execute. Every probe you
 fired shows up here: what the edge saw, how it scored you, when it
@@ -19,13 +19,34 @@ COLORS = {
 RESET = "\033[0m"
 
 
-def fetch_events(limit: int = 50):
+def fetch_json(path: str):
     req = urllib.request.Request(
-        f"{CONTROL}/v1/events?tenant=demo&limit={limit}",
+        CONTROL + path,
         headers={"Authorization": f"Bearer {TOKEN}"})
     with urllib.request.urlopen(req, timeout=10) as r:
-        data = json.loads(r.read())
+        return json.loads(r.read())
+
+
+def fetch_events(limit: int = 50):
+    data = fetch_json(f"/v1/events?tenant=demo&limit={limit}")
     return data.get("events", data if isinstance(data, list) else [])
+
+
+def fetch_bans():
+    data = fetch_json("/v1/bans?tenant=demo")
+    return data.get("bans", [])
+
+
+def fmt_ban(ban: dict) -> str:
+    # Bans live in a separate control-plane table from request events. Merge
+    # them into this tail instead of hiding the final escalation from the
+    # operator; every field printed here came from GET /v1/bans.
+    ts = time.strftime("%H:%M:%S", time.localtime(ban.get("created_at", time.time())))
+    ip = ban.get("ip") or "?"
+    reason = ban.get("reason") or "recorded"
+    score = ban.get("score")
+    score_s = f" score={score:.0f}" if isinstance(score, (int, float)) else ""
+    return f"{COLORS['ban']}[{ts}] {reason} {ip:16} {'ban':8}{score_s}{RESET}"
 
 
 def fmt(ev: dict) -> str:
@@ -41,16 +62,18 @@ def fmt(ev: dict) -> str:
 
 
 def main() -> None:
-    print("\033[1m[*] live events feed — ctrl-c to stop\033[0m")
+    print("\033[1m[*] live events + bans feed — ctrl-c to stop\033[0m")
     print("[*] this is what the control plane sees while you attack\n")
     seen = set()
     while True:
         try:
-            for ev in fetch_events():
-                key = json.dumps(ev, sort_keys=True)
+            rows = [("event", row) for row in fetch_events()]
+            rows += [("ban", row) for row in fetch_bans()]
+            for kind, row in rows:
+                key = kind + ":" + json.dumps(row, sort_keys=True)
                 if key not in seen:
                     seen.add(key)
-                    print(fmt(ev))
+                    print(fmt_ban(row) if kind == "ban" else fmt(row))
         except Exception as e:
             print(f"  (feed error: {e})")
         time.sleep(2)

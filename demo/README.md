@@ -23,7 +23,7 @@ First build takes a few minutes (Go compile + Python deps). Then open two
 terminals:
 
 ```bash
-# terminal 1 — the defender's view: live events feed
+# terminal 1 — the defender's view: live events + bans feed
 docker compose run --rm attacks watch
 
 # terminal 2 — be the attacker
@@ -42,7 +42,8 @@ eating your time. This is ghost mode doing its job.
 
 **In the events feed:** every probe you fired, tagged — `enum404` for the
 enumeration pattern, `waf` for the CRS hits, `credstuff` for the login
-hammering — with the score accumulating per IP until the ban decision.
+hammering — with the score accumulating per IP. Active bans from the control
+plane are merged into the same tail when the score finally crosses the line.
 
 **The ban is real.** Sentinel escalations end in a layer-4 nftables drop
 inside the demo network — not an HTTP error, a firewall rule. Once it

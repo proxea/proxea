@@ -1,0 +1,103 @@
+name: demo-record
+
+# Manual recorder for the self-attacking demo. This workflow is intentionally
+# workflow_dispatch-only: rendered clips are marketing artifacts, not a check
+# that should burn CI minutes on every push.
+#
+# Re-run it from the Actions tab (branch selector included), or with:
+#   gh workflow run demo-record.yml --ref main
+# or the REST API:
+#   POST /repos/proxea/proxea/actions/workflows/demo-record.yml/dispatches
+#   {"ref":"main"}
+# GitHub only exposes manual dispatch for workflow files that already exist on
+# the default branch; after that, --ref can point at a branch under test.
+#
+# Tape → scene map (details in demo/media/README.md):
+#   demo/media/tapes/enumerate.tape  → out/enumerate.mp4  (attacker enumeration)
+#   demo/media/tapes/credstuff.tape  → out/credstuff.mp4  (credential stuffing)
+#   demo/media/tapes/defender.tape   → out/defender.mp4   (live events/bans feed)
+#                                    → out/defender.gif   (README-sized derivative)
+#   demo/media/tapes/maze.tape       → out/maze.mp4       (anti-crawler maze)
+#   defender.mp4 derivative          → out/defender-vertical.mp4 (social crop)
+#
+# Every tape records the real compose stack and the real attack scripts. The
+# workflow also uploads ffprobe metadata, extracted PNG frames, and the post-scene
+# nftables ruleset so reviewers can verify terminal legibility and that the
+# defender ban was a real firewall mutation, not just a nonzero video file.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-record-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Chrome in CI cannot always use its sandbox helper; VHS upstream uses the
+  # same escape hatch in its own container image.
+  VHS_NO_SANDBOX: "true"
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install ffmpeg and terminal fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-jetbrains-mono
+          ffmpeg -version | head -1
+          if command -v google-chrome >/dev/null; then google-chrome --version; fi
+          if command -v chromium >/dev/null; then chromium --version; fi
+
+      # Same pinning convention as the gitleaks job in ci.yml: exact upstream
+      # release, exact sha256, then install the verified binary. v0.12.1 is
+      # not a floating tag; the hash makes the artifact immutable in practice.
+      - name: install pinned vhs and ttyd
+        run: |
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          curl -sSfLO "https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz"
+          echo "eb33787a5b1cebf91fe0b18bd231e2d71d36c1ff4babd99ddac1a6ab411efd10  vhs_0.12.1_Linux_x86_64.tar.gz" | sha256sum -c -
+          tar xzf vhs_0.12.1_Linux_x86_64.tar.gz
+          sudo install -m 0755 vhs_0.12.1_Linux_x86_64/vhs /usr/local/bin/vhs
+
+          curl -sSfLO "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64"
+          echo "8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55  ttyd.x86_64" | sha256sum -c -
+          sudo install -m 0755 ttyd.x86_64 /usr/local/bin/ttyd
+
+          vhs --version
+          ttyd --version
+
+      - name: record all demo scenes
+        run: bash demo/media/record_clips.sh
+
+      - name: validate clips and extract review frames
+        run: python3 demo/media/validate_clips.py demo/media/out demo/media/validation
+
+      - name: docker logs on failure
+        if: failure()
+        working-directory: demo
+        run: docker compose logs --tail=150 || true
+
+      - name: upload clips and validation frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proxea-demo-clips-${{ github.run_number }}
+          path: |
+            demo/media/out/*.mp4
+            demo/media/out/*.gif
+            demo/media/validation/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: teardown
+        if: always()
+        working-directory: demo
+        run: docker compose --profile attacks down -v --remove-orphans || true
