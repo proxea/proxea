@@ -89,7 +89,11 @@ for scene in "${SCENES[@]}"; do
         docker compose exec -T edge nft list table inet proxea || true
         echo
         echo "# optional proxea-fw executor diagnostic (disabled in the demo)"
-        docker compose exec -T edge nft list table inet proxea-fw || true
+        if fw_table=$(docker compose exec -T edge nft list table inet proxea-fw 2>/dev/null); then
+          printf '%s\n' "$fw_table"
+        else
+          echo "# not present — expected while the optional executor is disabled"
+        fi
       } > "$VALIDATION/nftables-defender.txt" 2>&1
     ) || true
     cat "$VALIDATION/nftables-defender.txt" || true
