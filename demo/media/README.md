@@ -54,7 +54,8 @@ python3 demo/media/validate_clips.py demo/media/out demo/media/validation
 ```
 
 `record_clips.sh` builds the demo once, recreates the stack before every scene,
-records the four tapes, and derives `defender.gif` from the recorded defender
-MP4. Generated files land in `out/`; review frames and ffprobe metadata land in
+records the four tapes, and derives `defender.gif` plus `defender-vertical.mp4`
+from the recorded defender MP4. Generated files land in `out/`; review frames
+and ffprobe metadata land in
 `validation/`. Both directories are intentionally ignored — clips are release
 artifacts, not source.

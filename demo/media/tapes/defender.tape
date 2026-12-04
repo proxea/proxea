@@ -1,4 +1,4 @@
-# Scene: the defender's live event feed while a real enumeration attack runs.
+# Scene: the defender's live events/bans feed while a real enumeration attack runs.
 # The attack is started in the background while recording is hidden; the only
 # visible command is the documented defender console command.
 

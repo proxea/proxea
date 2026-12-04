@@ -15,7 +15,7 @@ name: demo-record
 # Tape → scene map (details in demo/media/README.md):
 #   demo/media/tapes/enumerate.tape  → out/enumerate.mp4  (attacker enumeration)
 #   demo/media/tapes/credstuff.tape  → out/credstuff.mp4  (credential stuffing)
-#   demo/media/tapes/defender.tape   → out/defender.mp4   (live defender feed)
+#   demo/media/tapes/defender.tape   → out/defender.mp4   (live events/bans feed)
 #                                    → out/defender.gif   (README-sized derivative)
 #   demo/media/tapes/maze.tape       → out/maze.mp4       (anti-crawler maze)
 #   defender.mp4 derivative          → out/defender-vertical.mp4 (social crop)
