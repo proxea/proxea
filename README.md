@@ -138,6 +138,18 @@ docker compose run --rm attacks credstuff   # credential stuffing → L4 ban
 
 See [demo/README.md](demo/README.md).
 
+This is what the defender's terminal looks like while the attack scripts
+run — first the honeypot denials, then scoring, the tarpit, and finally
+the layer-4 ban:
+
+![Live defender feed — real CI-recorded footage of the demo banning its attacker](media/demo-defender-live.gif)
+
+*This clip is not a mockup: it is recorded by CI from the real compose
+stack (`demo-record` workflow), and the same run captures the resulting
+nftables ruleset as evidence that the ban is a real firewall mutation.
+Regeneration instructions and the full-length scene clips live in
+[demo/media/README.md](demo/media/README.md).*
+
 ## The other side of the wall
 
 Invisible to attackers does not mean invisible to you. Every decision the
