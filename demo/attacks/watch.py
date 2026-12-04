@@ -62,7 +62,7 @@ def fmt(ev: dict) -> str:
 
 
 def main() -> None:
-    print("\033[1m[*] live events feed — ctrl-c to stop\033[0m")
+    print("\033[1m[*] live events + bans feed — ctrl-c to stop\033[0m")
     print("[*] this is what the control plane sees while you attack\n")
     seen = set()
     while True:

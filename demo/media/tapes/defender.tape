@@ -32,11 +32,9 @@ Show
 Type "docker compose --profile attacks run --rm attacks watch"
 Enter
 
-# The feed first shows deny/honeypot events and then tarpit rows. Wait for
-# the scoring engine to cross into a ban reason, then hold the result on
-# screen long enough to read it. The enforcement decision remains "tarpit"
-# (a banned client is still blackhole-fed), so the visible signal is "ban:" or
-# "ban_active" in the reason column.
+# The feed first shows deny/honeypot request events and then tarpit rows.
+# watch.py merges control-plane ban records into the same tail, so wait for
+# the visible ban row and hold it on screen long enough to read.
 Wait+Screen@35s /ban/
 Sleep 4500ms
 

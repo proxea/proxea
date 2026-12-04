@@ -23,7 +23,7 @@ First build takes a few minutes (Go compile + Python deps). Then open two
 terminals:
 
 ```bash
-# terminal 1 — the defender's view: live events feed
+# terminal 1 — the defender's view: live events + bans feed
 docker compose run --rm attacks watch
 
 # terminal 2 — be the attacker
