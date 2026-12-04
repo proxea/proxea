@@ -35,7 +35,8 @@ Enter
 # The feed first shows deny/honeypot request events and then tarpit rows.
 # watch.py merges control-plane ban records into the same tail, so wait for
 # the visible ban row and hold it on screen long enough to read.
-Wait+Screen@35s /ban/
+# Match the ban record itself: a bare /ban/ would match the "bans" header.
+Wait+Screen@35s / ban score=/
 Sleep 4500ms
 
 Hide
