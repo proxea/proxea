@@ -18,9 +18,12 @@ EXPECTED_MP4 = {
     "credstuff": (10.0, 40.0),
     "defender": (10.0, 40.0),
     "maze": (10.0, 40.0),
+    "defender-vertical": (10.0, 40.0),
 }
 WIDTH = 1280
 HEIGHT = 720
+VERTICAL_WIDTH = 1080
+VERTICAL_HEIGHT = 1920
 FRAME_FRACTIONS = (0.12, 0.35, 0.60, 0.85, 0.97)
 
 
@@ -79,8 +82,11 @@ def main() -> int:
             "format": fmt.get("format_name"),
         }
         clips[name] = info
-        if stream.get("width") != WIDTH or stream.get("height") != HEIGHT:
-            errors.append(f"{name}: dimensions {stream.get('width')}x{stream.get('height')}, expected {WIDTH}x{HEIGHT}")
+        want_width, want_height = WIDTH, HEIGHT
+        if name == "defender-vertical":
+            want_width, want_height = VERTICAL_WIDTH, VERTICAL_HEIGHT
+        if stream.get("width") != want_width or stream.get("height") != want_height:
+            errors.append(f"{name}: dimensions {stream.get('width')}x{stream.get('height')}, expected {want_width}x{want_height}")
         if stream.get("codec_name") != "h264":
             errors.append(f"{name}: codec {stream.get('codec_name')}, expected h264")
         if not (min_s <= duration <= max_s):

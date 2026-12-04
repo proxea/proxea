@@ -12,6 +12,7 @@ traffic.
 | `tapes/credstuff.tape` | `credstuff.mp4` | the documented `attacks credstuff` command; failed logins accumulate until the tarpit slows the client |
 | `tapes/defender.tape` | `defender.mp4` + `defender.gif` | the documented `attacks watch` live events/bans feed while a real enumeration attack runs in the background |
 | `tapes/maze.tape` | `maze.mp4` | real `curl` output from `robots.txt` and `/articles/x`, including generated prose and links deeper into the maze |
+| derivative | `defender-vertical.mp4` | 1080x1920 social cut composed from the real `defender.mp4` crop; titles are outside the terminal, not synthetic terminal output |
 
 Each scene starts from a freshly recreated compose stack and fresh control-plane
 database. `Hide` is used only for shell setup and for interrupting long-running
@@ -44,8 +45,8 @@ the defender scene.
 
 ## Regenerate locally on Linux
 
-Requirements: Docker Compose, `vhs`, `ttyd`, `ffmpeg`, and a Chrome/Chromium
-binary. Then:
+Requirements: Docker Compose, `vhs`, `ttyd`, `ffmpeg` with drawtext support,
+fontconfig plus a monospace font, and a Chrome/Chromium binary. Then:
 
 ```bash
 bash demo/media/record_clips.sh

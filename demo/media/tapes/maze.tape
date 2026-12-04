@@ -30,7 +30,7 @@ Enter
 Wait+Screen@8s /<h1>/
 Sleep 500ms
 
-Type `grep -o '<p>[^<]*' /tmp/maze.html | head -1 | fold -w 100 | head -8`
+Type `grep -o '<p>[^<]*' /tmp/maze.html | head -1 | fold -s -w 100 | head -8`
 Enter
 Sleep 800ms
 

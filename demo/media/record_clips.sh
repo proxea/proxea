@@ -104,4 +104,11 @@ ffmpeg -hide_banner -loglevel error -y \
   -vf "fps=12,scale=960:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4" \
   -loop 0 "$OUT/defender.gif"
 test -s "$OUT/defender.gif"
+
+# Stretch/social derivative: a vertical reformatted cut of the same real
+# defender recording. Not a second take and not synthetic terminal output.
+echo "creating defender-vertical.mp4 from the recorded defender.mp4"
+python3 "$ROOT/demo/media/compose_vertical.py" \
+  "$OUT/defender.mp4" "$OUT/defender-vertical.mp4"
+test -s "$OUT/defender-vertical.mp4"
 ls -lh "$OUT"/*

@@ -1,4 +1,4 @@
-"""Live tail of the defense events feed — the other side of the wall.
+"""Live tail of the defense events and bans feed — the other side of the wall.
 
 Run this in a second terminal while attacks execute. Every probe you
 fired shows up here: what the edge saw, how it scored you, when it

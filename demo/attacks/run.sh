@@ -19,7 +19,7 @@ proxea demo — attack scenarios
   enumerate    gobuster-style path enumeration (wp-admin, .env, backups...)
   sqli         sqlmap-style probes against /search
   credstuff    credential stuffing against /login
-  watch        live tail of the defense events feed (run in a second terminal)
+  watch        live tail of defense events and bans (run in a second terminal)
   all          run the three attacks in sequence
 
 Examples:

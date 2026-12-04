@@ -18,6 +18,7 @@ name: demo-record
 #   demo/media/tapes/defender.tape   → out/defender.mp4   (live defender feed)
 #                                    → out/defender.gif   (README-sized derivative)
 #   demo/media/tapes/maze.tape       → out/maze.mp4       (anti-crawler maze)
+#   defender.mp4 derivative          → out/defender-vertical.mp4 (social crop)
 #
 # Every tape records the real compose stack and the real attack scripts. The
 # workflow also uploads ffprobe metadata, extracted PNG frames, and the post-scene
