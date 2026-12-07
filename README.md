@@ -1,5 +1,11 @@
 # Proxea
 
+[![ci](https://github.com/proxea/proxea/actions/workflows/ci.yml/badge.svg)](https://github.com/proxea/proxea/actions/workflows/ci.yml)
+[![demo-smoke](https://github.com/proxea/proxea/actions/workflows/demo-smoke.yml/badge.svg)](https://github.com/proxea/proxea/actions/workflows/demo-smoke.yml)
+[![release](https://img.shields.io/github/v/release/proxea/proxea)](https://github.com/proxea/proxea/releases)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/proxea/proxea)](go.mod)
+
 **The reverse proxy that isn't there.**
 
 Proxea is a self-hosted defensive edge: it sits between the internet and your
@@ -176,6 +182,35 @@ your own.*
   application-layer bugs in your own code. The honest version of what it
   does and doesn't defend against is in the
   [threat model](docs/03-threat-model.md).
+
+## How it compares — honestly
+
+Different tools solve different layers of the problem. This table includes
+what the others do *better*, because picking the wrong tool helps nobody:
+
+| | **proxea** | **CrowdSec** | **BunkerWeb** | **Cloudflare** |
+|---|---|---|---|---|
+| What it is | invisible deception edge | collaborative detection engine | full-feature WAF | cloud CDN + WAF |
+| What the attacker sees | nothing — a stock nginx 404 | block page / captcha | WAF block page | `cf-ray` on everything |
+| AI-crawler answer | infinite poison maze | blocklist deny | rate limits / challenges | managed bot rules |
+| Deception | honeypots + canaries + maze, integrated with scoring | — | — | — |
+| Architecture | single binary + control plane | agent + bouncers | nginx+lua, multi-service | SaaS |
+| Community blocklists | — | yes, crowdsourced — its killer feature | optional CrowdSec plugin | yes |
+| Maturity | weeks old, public beta | 5+ years, huge install base | 6+ years, big community | a decade, planetary scale |
+| Your traffic leaves your infra | never | never (blocklist metadata only) | never | always — it's their network |
+
+Choose **CrowdSec** if you want community-vetted blocklists and mature
+bouncers for everything you run — it's the right answer for broad
+prevention, and you can run it *alongside* proxea: they operate at
+different layers. Choose **BunkerWeb** if you want a mainstream,
+batteries-included WAF with a polished management UI. Choose
+**Cloudflare** if you want someone else to run the whole thing and don't
+mind your traffic living on their network.
+
+Choose **proxea** for the two things none of them do: a defensive edge the
+attacker cannot fingerprint or even confirm exists, and an active answer
+to the AI-crawler problem that costs you ~nothing and costs the crawler
+real money. They compose — proxea in front, anything else behind.
 
 ## Performance
 

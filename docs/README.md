@@ -9,5 +9,6 @@
 | [05-security.md](05-security.md) | Vulnerability disclosure policy |
 | [06-tuning.md](06-tuning.md) | False positives, scoring calibration, measure-before-block |
 | [07-evaluation.md](07-evaluation.md) | Observe mode: measure the full pipeline on real traffic before enforcing |
+| [08-coexistence.md](08-coexistence.md) | Running proxea with nginx/Traefik/Caddy, CrowdSec, and the rest of your stack |
 
 The demo playground has its own guide in [../demo/README.md](../demo/README.md).
