@@ -1,3 +1,5 @@
+<img src="media/logo.svg" width="72" alt="Proxea logo">
+
 # Proxea
 
 [![ci](https://github.com/proxea/proxea/actions/workflows/ci.yml/badge.svg)](https://github.com/proxea/proxea/actions/workflows/ci.yml)
